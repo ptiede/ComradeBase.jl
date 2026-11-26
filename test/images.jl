@@ -167,6 +167,27 @@ end
     second_moment(img2)
     second_moment(img2; center = false)
 
+    @testset "moments of each plane use the spatial grid" begin
+        gp = RectiGrid((x, y, f); executor = ThreadsEx(), posang = 0.3)
+        imgp = IntensityMap(imp[:, :, :, 1], gp)
+        c = centroid(imgp)
+        m = second_moment(imgp)
+        for k in 1:3
+            plane = IntensityMap(imp[:, :, k, 1], spatialdims(gp))
+            @test c[1, 1, k] == centroid(plane)
+            @test m[:, :, k] == second_moment(plane)
+        end
+    end
+
+    @testset "moments are in the rotated frame" begin
+        point = IntensityMap(zeros(64, 64), RectiGrid((x, y); posang = π / 2))
+        point[3, 40] = 1.0
+        c = SVector(centroid(point))
+        @test c ≈ SVector(values(domainpoints(point)[3, 40]))
+        @test second_moment(point; center = false) ≈ c * c'
+        @test isapprox(second_moment(point), zeros(2, 2); atol = 1.0e-12)
+    end
+
     @test header(img1) == header(gsp)
     @test executor(img1) == executor(gsp)
 

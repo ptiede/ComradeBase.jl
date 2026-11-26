@@ -116,26 +116,22 @@ end
 """
     centroid(im::AbstractIntensityMap)
 
-Computes the image centroid aka the center of light of the image.
+Computes the image centroid aka the center of light of the image. Positions are the grid's
+[`domainpoints`](@ref), so a grid with a position angle gives the centroid in the rotated frame.
 
 For polarized maps we return the centroid for Stokes I only.
 """
-function centroid(im::RectiMap{<:Real})
-    (; X, Y) = named_dims(im)
-    return mapslices(x -> centroid(IntensityMap(x, RectiGrid((; X, Y)))), im; dims = (:X, :Y))
+function centroid(im::RectiMap{<:Number})
+    g = spatialdims(im)
+    return mapslices(x -> centroid(IntensityMap(x, g)), im; dims = (:X, :Y))
 end
 centroid(im::StokesMap) = centroid(stokes(im, :I))
 
-function centroid(im::RectiMap{T, 2})::Tuple{T, T} where {T <: Real}
+function centroid(im::RectiMap{<:Number, 2})
     f = flux(im)
-    d = domainpoints(im)
-    # Grab the parent otherwise things don't work on the GPU (DD missing multiargument mapreduce)
-    cent = mapreduce(+, baseimage(im), d; init = SVector(zero(f), zero(f))) do I, (x, y)
-        x0 = x .* I
-        y0 = y .* I
-        return SVector(x0, y0)
-    end
-    return cent[1] / f, cent[2] / f
+    g = axisdims(im)
+    moment(h) = sum(pointbroadcasted(h, g) .* im) / f
+    return moment(p -> p.X), moment(p -> p.Y)
 end
 
 """
@@ -148,11 +144,8 @@ second moment, which is specified by the `center` argument.
 For polarized maps we return the second moment for Stokes I only.
 """
 function second_moment(im::RectiMap{T, N}; center = true) where {T <: Number, N}
-    (; X, Y) = named_dims(im)
-    return mapslices(
-        x -> second_moment(IntensityMap(x, RectiGrid((; X, Y))); center), im;
-        dims = (:X, :Y)
-    )
+    g = spatialdims(im)
+    return mapslices(x -> second_moment(IntensityMap(x, g); center), im; dims = (:X, :Y))
 end
 second_moment(im::StokesMap; center = true) = second_moment(stokes(im, :I); center)
 
@@ -161,29 +154,16 @@ second_moment(im::StokesMap; center = true) = second_moment(stokes(im, :I); cent
 
 Computes the image second moment tensor of the image.
 By default we really return the second **cumulant** or centered
-second moment, which is specified by the `center` argument.
+second moment, which is specified by the `center` argument. Like [`centroid`](@ref), it uses
+the grid's [`domainpoints`](@ref), so a grid with a position angle gives the rotated frame.
 """
 function second_moment(im::RectiMap{T, 2}; center = true) where {T <: Number}
-    xx = zero(T)
-    xy = zero(T)
-    yy = zero(T)
     f = flux(im)
-    for (I, (x, y)) in pairs(DimPoints(im))
-        xx += x .^ 2 * im[I]
-        yy += y .^ 2 * im[I]
-        xy += x .* y .* im[I]
-    end
-
-    if center
-        x0, y0 = centroid(im)
-        xx = xx ./ f - x0 .^ 2
-        yy = yy ./ f - y0 .^ 2
-        xy = xy ./ f - x0 .* y0
-    else
-        xx = xx ./ f
-        yy = yy ./ f
-        xy = xy ./ f
-    end
-
-    return @SMatrix [xx xy; xy yy]
+    g = axisdims(im)
+    moment(h) = sum(pointbroadcasted(h, g) .* im) / f
+    xy = moment(p -> p.X * p.Y)
+    m = @SMatrix [moment(p -> p.X^2) xy; xy moment(p -> p.Y^2)]
+    center || return m
+    c = SVector(centroid(im))
+    return m - c * c'
 end

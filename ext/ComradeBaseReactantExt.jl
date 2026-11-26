@@ -385,15 +385,6 @@ function ComradeBase.pointbroadcasted(f::F, d::RectiGrid{<:Any, <:ReactantEx}) w
     return Broadcast.broadcasted(giterate, Ref(itp), ComradeBase.shapedims(values(dms))...)
 end
 
-function ComradeBase.centroid(img::ComradeBase.RectiMap{T}) where {T <: Reactant.RNumber}
-    f = flux(img)
-    g = axisdims(img)
-    dims = ndims(img) == 2 ? Colon() : (X, Y)
-    xcent = sum(ComradeBase.pointbroadcasted(Base.Fix2(getproperty, :X), g) .* img; dims)
-    ycent = sum(ComradeBase.pointbroadcasted(Base.Fix2(getproperty, :Y), g) .* img; dims)
-    return xcent ./ f, ycent ./ f
-end
-
 
 function ComradeBase._pointmap!(img, f::F, d, ::ReactantEx) where {F}
     return ComradeBase._broadcast_pointmap!(img, f, d)

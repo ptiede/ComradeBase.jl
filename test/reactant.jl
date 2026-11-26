@@ -85,6 +85,13 @@ end
     @test c1[1] ≈ c2[1]
     @test c1[2] ≈ c2[2]
 
+    @testset "second_moment" begin
+        for posang in (0.0, 0.3), center in (true, false)
+            imgp = circshift(intensitymap(m1, spatialgrid(10.0, 10.0, 8, 8; posang)), (2, 3))
+            @test map(Float64, @jit(second_moment(Reactant.to_rarray(imgp); center))) ≈ second_moment(imgp; center)
+        end
+    end
+
     @testset "StructuredDomain" begin
         npt = 6
         ti = [0.0, 1.0, 2.0]
