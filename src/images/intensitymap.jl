@@ -260,7 +260,24 @@ function _rebuild_domain(g::StructuredDomain, dims, executor, metadata)
             "an IntensityMap over a StructuredDomain with dims $(keys(g)) and size $(size(g)) cannot take dims $names with size $sizes, since its coordinates do not follow; apply the operation to `DimArray(img)` instead"
         )
     )
-    return rebuild(g; dims, executor, header = metadata)
+    reordered = _reorder_coords(g, map(_lookup_permutation, DD.dims(g), dims), dims)
+    return rebuild(reordered; dims, executor, header = metadata)
+end
+
+_reorder_coords(g, ::Tuple{Vararg{Colon}}, dims) = g
+_reorder_coords(g, I, dims) = _slice_domain(getindex, g, I, dims)
+
+function _lookup_permutation(old, new)
+    a = basedim(old)
+    b = basedim(new)
+    (a === b || a == b) && return Colon()
+    p = indexin(b, a)
+    (allunique(a) && allunique(b) && !any(isnothing, p)) || throw(
+        ArgumentError(
+            "an IntensityMap over a StructuredDomain cannot take a `$(DD.name(new))` lookup that is not a reordering of its own, since its coordinates do not follow; apply the operation to `DimArray(img)` instead"
+        )
+    )
+    return convert(Vector{Int}, p)
 end
 
 Base.@propagate_inbounds function DD.rebuildsliced(
