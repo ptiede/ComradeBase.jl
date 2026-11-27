@@ -225,6 +225,26 @@ end
     @test_throws "closure domains must have the same size" bispectrummap(GaussTest(), short, g, g)
 end
 
+@testset "closure maps over legs with different Node lookups" begin
+    leg(ids; kw...) = StructuredDomain((Node(ids),); U = 0.1 * randn(3), V = 0.1 * randn(3), kw...)
+    p1 = leg([1, 2, 3]; executor = ThreadsEx())
+    p2, p3, p4 = leg([4, 5, 6]), leg([7, 8, 9]), leg([10, 11, 12])
+    for m in (GaussTest(), GaussTestNA())
+        b = bispectrummap(m, p1, p2, p3)
+        cp = closure_phasemap(m, p1, p2, p3)
+        lca = logclosure_amplitudemap(m, p1, p2, p3, p4)
+        for x in (b, cp, lca)
+            @test x isa IntensityMap
+            @test dims(x) == dims(p1)
+            @test executor(x) == executor(p1)
+            @test axisdims(x).p2 == domainpoints(p2)
+        end
+        @test baseimage(b) ≈ baseimage(bispectrummap(GaussTest(), p1, p2, p3))
+        @test baseimage(cp) ≈ angle.(baseimage(b))
+        @test baseimage(lca) ≈ baseimage(logclosure_amplitudemap(GaussTest(), p1, p2, p3, p4))
+    end
+end
+
 @testset "wrappers forward keywords" begin
     m = GaussTest()
     gi = spatialgrid(10.0, 10.0, 32, 32)

@@ -166,11 +166,12 @@ end
     bispectrummap(m, p1::StructuredDomain, p2::StructuredDomain, p3::StructuredDomain)
 
 Computes the bispectra of the model `m` at the triangles p1, p2, p3, where `pi` are domains
-of the same size.
+of the same size. The result is a map over the dims of `p1` whose coordinates `p1`, `p2`, `p3`
+hold the points of each domain.
 """
 function bispectrummap(m, p1::StructuredDomain, p2::StructuredDomain, p3::StructuredDomain)
     _checksamesize(p1, p2, p3)
-    return _bispectrummap(m, p1, p2, p3)
+    return create_map(_bispectrummap(m, p1, p2, p3), _closure_domain(p1, p2, p3))
 end
 
 function _checksamesize(p1, ps...)
@@ -200,9 +201,10 @@ end
 
 # internal method used for trait dispatch for non-analytic visibilities
 function _bispectrummap(::NotAnalytic, m, p1, p2, p3)
-    vis1 = visibilitymap(m, p1)
-    vis2 = visibilitymap(m, p2)
-    vis3 = visibilitymap(m, p3)
+    # Legs can have different `Node` lookups, so combine plain values.
+    vis1 = baseimage(visibilitymap(m, p1))
+    vis2 = baseimage(visibilitymap(m, p2))
+    vis3 = baseimage(visibilitymap(m, p3))
     return @. vis1 * vis2 * vis3
 end
 
@@ -217,7 +219,7 @@ the dims of `p1` whose coordinates `p1`, `p2`, `p3` hold the points of each doma
         m::AbstractModel, p1::StructuredDomain, p2::StructuredDomain, p3::StructuredDomain
     )
     _checksamesize(p1, p2, p3)
-    return create_map(baseimage(_closure_phasemap(m, p1, p2, p3)), _closure_domain(p1, p2, p3))
+    return create_map(_closure_phasemap(m, p1, p2, p3), _closure_domain(p1, p2, p3))
 end
 
 # internal method used for trait dispatch
@@ -251,7 +253,7 @@ function logclosure_amplitudemap(
     )
     _checksamesize(p1, p2, p3, p4)
     glc = _closure_domain(p1, p2, p3, p4)
-    return create_map(baseimage(_logclosure_amplitudemap(m, p1, p2, p3, p4)), glc)
+    return create_map(_logclosure_amplitudemap(m, p1, p2, p3, p4), glc)
 end
 
 """
@@ -264,7 +266,7 @@ function _closure_domain(ps::StructuredDomain...)
     d = first(ps)
     names = ntuple(i -> Symbol(:p, i), length(ps))
     points = NamedTuple{names}(map(p -> domainpoints(p) => keys(d), ps))
-    return StructuredDomain(dims(d); points...)
+    return StructuredDomain(dims(d); executor = executor(d), header = header(d), points...)
 end
 
 # internal method used for trait dispatch
@@ -289,9 +291,9 @@ end
 
 # internal method used for trait dispatch for non-analytic visibilities
 @inline function _logclosure_amplitudemap(::NotAnalytic, m, p1, p2, p3, p4)
-    amp1 = _amplitudemap(m, p1)
-    amp2 = _amplitudemap(m, p2)
-    amp3 = _amplitudemap(m, p3)
-    amp4 = _amplitudemap(m, p4)
+    amp1 = baseimage(_amplitudemap(m, p1))
+    amp2 = baseimage(_amplitudemap(m, p2))
+    amp3 = baseimage(_amplitudemap(m, p3))
+    amp4 = baseimage(_amplitudemap(m, p4))
     return @. log(amp1 * amp2 * inv(amp3 * amp4))
 end
