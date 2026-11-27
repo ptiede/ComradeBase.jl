@@ -92,6 +92,8 @@ end
     @test ComradeBase.paramtype(typeof(md)) === StokesParams{Float64}
     @test @inferred(build_param(md, p)) ≈ 2 .* s
     @test ComradeBase.paramtype(typeof(MultiDomainParams(1.0, Offset(s)))) === StokesParams{Float64}
+    @test ComradeBase.paramtype(typeof(@inferred MultiDomainParams(1.0, FrPower(1.0, ν0), Offset(s)))) === StokesParams{Float64}
+    @test ComradeBase.paramtype(typeof(@inferred MultiDomainParams(s, FrPower(1.0, ν0), Offset(s)))) === StokesParams{Float64}
     mdq = stokes(MultiDomainParams(s, Offset(s)), :Q)
     @test build_param(mdq, p) ≈ 0.2
 end

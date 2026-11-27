@@ -218,7 +218,7 @@ function MultiDomainParams(base, models::Tuple)
                 "directly, e.g. `MultiDomainParams(base, m1, m2)`."
         )
     )
-    E = _combineelt(paramtype(typeof(base)), promote_type(map(paramtype ∘ typeof, models)...))
+    E = foldl(_combineelt, map(paramtype ∘ typeof, models); init = paramtype(typeof(base)))
     return MultiDomainParams{E}(base, models)
 end
 
