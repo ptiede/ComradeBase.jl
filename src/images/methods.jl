@@ -98,20 +98,10 @@ pixelsizes(img::RectiMap) = pixelsizes(axisdims(img))
     flux(im::IntensityMap)
 
 Computes the flux of a intensity map: the sum over `X` and `Y`, a map over the other dims if
-there are any. For a [`StokesMap`](@ref) the flux of each Stokes component is summed separately
-and the result has `StokesParams` elements.
+there are any.
 """
 flux(im::RectiMap) = sum(im; dims = (:X, :Y))
-
-flux(im::SpatialIntensityMap{<:Number}) = sum(parent(im))
-
-flux(im::RectiMap{<:StokesParams}) = _stokesflux(map(K -> flux(stokes(im, K)), (:I, :Q, :U, :V)))
-
-_stokesflux(f::NTuple{4, Number}) = StokesParams(f...)
-function _stokesflux(f::NTuple{4, IntensityMap})
-    data = StructArray{StokesParams{eltype(first(f))}}(map(baseimage, f))
-    return IntensityMap(data, axisdims(first(f)), refdims(first(f)), DD.name(first(f)))
-end
+flux(im::SpatialIntensityMap) = sum(im)
 
 """
     centroid(im::AbstractIntensityMap)

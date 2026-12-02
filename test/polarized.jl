@@ -154,6 +154,9 @@ coherencyloss(P, g) = sum(abs2, coherency(coherencymap(stokesview(P, g), CirBasi
         @test @inferred(flux(img)) isa StokesParams{Float64}
         @test flux(img) ≈ StokesParams(ntuple(k -> sum(P[:, :, k]), 4)...)
         @test flux(IntensityMap(sa, g)) ≈ sum(sa)
+        c = coherencymap(img, CirBasis())
+        @test @inferred(flux(c)) isa SMatrix{2, 2, ComplexF64}
+        @test flux(c) ≈ sum(c[I] for I in CartesianIndices(c))
         @test centroid(img) == centroid(stokes(img, :I))
         @test second_moment(img) == second_moment(stokes(img, :I))
         g4 = spatialgrid(10.0, 12.0, 6, 5) ⊗ Ti([0.0, 1.0]) ⊗ Fr([230.0e9, 345.0e9, 690.0e9])
@@ -161,7 +164,7 @@ coherencyloss(P, g) = sum(abs2, coherency(coherencymap(stokesview(P, g), CirBasi
         img4 = stokesview(P4, g4)
         f4 = flux(img4)
         @test f4 isa StokesMap{Float64, 4}
-        @test baseimage(f4) isa StructArray
+        @test baseimage(f4) isa FieldDimArray
         @test size(f4) == (1, 1, 2, 3)
         @test f4[1, 1, 2, 3].Q ≈ sum(P4[:, :, 2, 3, 2])
         @test centroid(img4) == centroid(stokes(img4, :I))
@@ -410,6 +413,8 @@ end
     g4 = spatialgrid(10.0, 12.0, 8, 6) ⊗ Fr([230.0e9, 345.0e9])
     img4 = stokesview(rand(8, 6, 2, 4), g4)
     @test vec(Array(@jit fluxQmap(Reactant.to_rarray(img4)))) ≈ vec(baseimage(flux(img4)).Q)
+    cimg = coherencymap(img, CirBasis())
+    @test map(ComplexF64, @jit(flux(Reactant.to_rarray(cimg)))) ≈ flux(cimg)
     test_clean_hlo(repr(@code_hlo times2(rimg)))
 
     sa = StructArray{StokesParams{Float64}}((rand(8, 6), rand(8, 6), rand(8, 6), rand(8, 6)))
