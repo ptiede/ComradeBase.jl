@@ -124,6 +124,15 @@ using ComradeBase: StructuredDomain, Node, coordspans, allocate_vismap, allocate
 
         @test_throws "cannot take dims (:Node, :Ti, :Fr) with size (7, 1, 2)" sum(img; dims = :Ti)
         @test sum(DD.DimArray(img); dims = :Ti) isa DD.DimArray
+
+        for dim in (Node, Ti, Fr)
+            r = reverse(img; dims = dim)
+            @test baseimage(r) == reverse(data; dims = DD.dimnum(img, dim))
+            @test domainpoints(r) == reverse(domainpoints(img); dims = DD.dimnum(img, dim))
+            @inferred DD.rebuild(img; data = baseimage(r), dims = DD.dims(r))
+        end
+        @inferred img .* 2
+        @test_throws "cannot take a `Node` lookup that is not a reordering" DD.set(img, Node => (1:npt) .+ npt)
     end
 
     @testset "slicing other coordinates" begin

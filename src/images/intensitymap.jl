@@ -260,7 +260,25 @@ function _rebuild_domain(g::StructuredDomain, dims, executor, metadata)
             "an IntensityMap over a StructuredDomain with dims $(keys(g)) and size $(size(g)) cannot take dims $names with size $sizes, since its coordinates do not follow; apply the operation to `DimArray(img)` instead"
         )
     )
-    return rebuild(g; dims, executor, header = metadata)
+    # Unchanged lookups (as in broadcasting) keep the coordinates as they are.
+    samelookup(a, b) = basedim(a) === basedim(b) || basedim(a) == basedim(b)
+    all(map(samelookup, DD.dims(g), dims)) && return rebuild(g; dims, executor, header = metadata)
+    reordered = _slice_domain(getindex, g, map(_lookup_permutation, DD.dims(g), dims))
+    return rebuild(reordered; dims, executor, header = metadata)
+end
+
+# The indices into `old` that give `new`, which must hold the same distinct values.
+function _lookup_permutation(old, new)
+    a = basedim(old)
+    b = basedim(new)
+    at = Dict(v => i for (i, v) in pairs(a))
+    p = map(v -> get(at, v, 0), b)
+    (allunique(a) && allunique(b) && !any(iszero, p)) || throw(
+        ArgumentError(
+            "an IntensityMap over a StructuredDomain cannot take a `$(DD.name(new))` lookup that is not a reordering of its own, since its coordinates do not follow; apply the operation to `DimArray(img)` instead"
+        )
+    )
+    return p
 end
 
 Base.@propagate_inbounds function DD.rebuildsliced(
