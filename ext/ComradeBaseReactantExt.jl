@@ -269,8 +269,8 @@ function ComradeBase._storage(::ReactantEx, ::Type{T}, sz) where {T}
     return similar(TracedRArray{unwrapped_eltype(T)}, sz)
 end
 
-# A StructuredDomain traces its coordinates and executor; its dims, spans and header stay on
-# the host and are compile-time constants of a traced function.
+# A StructuredDomain traces its coordinate arrays and executor; its dims, coordinate spans
+# and header stay on the host and are compile-time constants of a traced function.
 Base.@nospecializeinfer function Reactant.traced_type_inner(
         @nospecialize(T::Type{<:StructuredDomain}),
         seen,
@@ -279,10 +279,12 @@ Base.@nospecializeinfer function Reactant.traced_type_inner(
         @nospecialize(ndevices),
         @nospecialize(runtime)
     )
-    D, C, S, E, H = T.parameters
-    C2 = Reactant.traced_type_inner(C, seen, mode, track_numbers, ndevices, runtime)
+    D, S, E, H = T.parameters
+    K, _, N, L, SD, R, LD, M, LM = S.parameters
+    L2 = Reactant.traced_type_inner(L, seen, mode, track_numbers, ndevices, runtime)
     E2 = Reactant.traced_type_inner(E, seen, mode, track_numbers, ndevices, runtime)
-    return StructuredDomain{D, C2, S, E2, H}
+    T2 = NamedTuple{K, Tuple{map(eltype, fieldtypes(L2))...}}
+    return StructuredDomain{D, DD.DimStack{K, T2, N, L2, SD, R, LD, M, LM}, E2, H}
 end
 
 Base.@nospecializeinfer function Reactant.make_tracer(
@@ -293,28 +295,31 @@ Base.@nospecializeinfer function Reactant.make_tracer(
         @nospecialize(sharding = Reactant.Sharding.NoSharding()),
         kwargs...
     )
+    stack = getfield(prev, :coords)
     cs = ComradeBase.coords(prev)
     ex = ComradeBase.executor(prev)
     ci = Base.fieldindex(StructuredDomain, :coords)
+    di = Base.fieldindex(DD.DimStack, :data)
     ei = Base.fieldindex(StructuredDomain, :executor)
+    csharding = Base.getproperty(Base.getproperty(sharding, ci), di)
     if mode == Reactant.TracedToTypes
         push!(path, Core.Typeof(prev))
         push!(path, map(d -> collect(basedim(d)), dims(prev)))
         push!(path, ComradeBase.coordspans(prev))
         push!(path, ComradeBase.header(prev))
-        Reactant.make_tracer(seen, cs, path, mode; sharding = Base.getproperty(sharding, ci), kwargs...)
+        Reactant.make_tracer(seen, cs, path, mode; sharding = csharding, kwargs...)
         Reactant.make_tracer(seen, ex, path, mode; sharding = Base.getproperty(sharding, ei), kwargs...)
         return nothing
     end
     tcs = Reactant.make_tracer(
-        seen, cs, Reactant.append_path(path, ci), mode;
-        sharding = Base.getproperty(sharding, ci), kwargs...
+        seen, cs, Reactant.append_path(Reactant.append_path(path, ci), di), mode;
+        sharding = csharding, kwargs...
     )
     tex = Reactant.make_tracer(
         seen, ex, Reactant.append_path(path, ei), mode;
         sharding = Base.getproperty(sharding, ei), kwargs...
     )
-    return StructuredDomain(dims(prev), tcs, ComradeBase.coordspans(prev), tex, ComradeBase.header(prev))
+    return StructuredDomain(DD.rebuild(stack; data = tcs), tex, ComradeBase.header(prev))
 end
 
 # A RectiGrid traces only its executor; its dims, header and position angle stay on the host

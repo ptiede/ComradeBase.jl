@@ -78,8 +78,9 @@ function _blockdomain(vis::StructuredDomain, pdims::Tuple, nblocks::Tuple)
         return a
     end
     nodedim = Node([s == 0 ? zero(eltype(nodes)) : nodes[s] for s in slots])
-    newdims = _format_structured_dims((nodedim, Base.tail(dims(vis))...))
-    return StructuredDomain(newdims, NamedTuple{keys(cs)}(newcs), sp, executor(vis), header(vis))
+    newdims = (nodedim, Base.tail(dims(vis))...)
+    spanned = map(Pair, NamedTuple{keys(cs)}(newcs), sp)
+    return StructuredDomain(newdims; executor = executor(vis), header = header(vis), spanned...)
 end
 
 # For each plane of `l`, a coordinate inside it and no other: the midpoint of its interval,
@@ -97,7 +98,8 @@ function _nodevalid(d::StructuredDomain)
     sz = map(n -> size(d)[findfirst(==(n), keys(d))], span)
     valid = Array{Bool}(undef, sz)
     valid .= haskey(cs, :valid) ? reshape(cs.valid, map((n, l) -> n in old ? l : 1, span, sz)) : true
-    return rebuild(d; coords = merge(cs, (; valid)), spans = merge(coordspans(d), (; valid = span)))
+    spanned = merge(map(Pair, cs, coordspans(d)), (; valid = valid => span))
+    return StructuredDomain(dims(d); executor = executor(d), header = header(d), spanned...)
 end
 
 # The linear index in values laid out on the points of `d` of each value over the dims `points`

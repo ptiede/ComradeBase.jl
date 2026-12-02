@@ -38,26 +38,22 @@ d = StructuredDomain(
 )
 ```
 """
-struct StructuredDomain{D <: Tuple, C <: NamedTuple, S <: NamedTuple, E, H <: AMeta} <:
-    AbstractSingleDomain{D, E}
-    dims::D
-    coords::C
-    spans::S
+struct StructuredDomain{D <: Tuple, S <: DD.DimStack, E, H <: AMeta} <: AbstractSingleDomain{D, E}
+    coords::S
     executor::E
     header::H
-    function StructuredDomain{D, C, S, E, H}(
-            dims, coords, spans, executor, header
-        ) where {D, C, S, E, H}
-        d = new{D, C, S, E, H}(dims, coords, spans, executor, header)
+    function StructuredDomain{D, S, E, H}(coords, executor, header) where {D, S, E, H}
+        d = new{D, S, E, H}(coords, executor, header)
         _check_structured(d)
         return d
     end
 end
 
-function StructuredDomain(dims::Tuple, coords::NamedTuple, spans::NamedTuple, executor, header)
-    return StructuredDomain{
-        typeof(dims), typeof(coords), typeof(spans), typeof(executor), typeof(header),
-    }(dims, coords, spans, executor, header)
+# The stack's dims are the domain's dims; each layer is a coordinate over its layer dims.
+function StructuredDomain(coords::DD.DimStack, executor, header)
+    return StructuredDomain{typeof(DD.dims(coords)), typeof(coords), typeof(executor), typeof(header)}(
+        coords, executor, header
+    )
 end
 
 function StructuredDomain(dims::Tuple; executor = Serial(), header = NoHeader(), coords...)
@@ -65,8 +61,9 @@ function StructuredDomain(dims::Tuple; executor = Serial(), header = NoHeader(),
     cs = values(coords)
     ks = keys(cs)
     arrays = NamedTuple{ks}(map(_coord_array, values(cs)))
-    spans = NamedTuple{ks}(map((k, c) -> _coord_span(k, c, fdims), ks, values(cs)))
-    return StructuredDomain(fdims, arrays, spans, executor, header)
+    layerdims = NamedTuple{ks}(map((k, c) -> _layerdims(k, _coord_span(k, c, fdims), fdims), ks, values(cs)))
+    stack = DD.DimStack(arrays, fdims, (), layerdims, DD.NoMetadata(), map(_ -> DD.NoMetadata(), arrays))
+    return StructuredDomain(stack, executor, header)
 end
 
 function StructuredDomain(nt::NamedTuple; executor = Serial(), header = NoHeader())
@@ -122,6 +119,17 @@ function _explicit_span(k, s)
     )
 end
 
+function _layerdims(k, span, dims)
+    names = map(DD.name, dims)
+    return map(span) do s
+        p = findfirst(==(s), names)
+        p === nothing && throw(
+            ArgumentError("coordinate `$k` spans `$s`, which is not a dim of this domain; dims are $names")
+        )
+        return DD.basedims(dims[p])
+    end
+end
+
 function _infer_span(k, a::AbstractArray, dims)
     candidates = _subspans(size(a), dims)
     names = map(DD.name, dims)
@@ -164,8 +172,8 @@ function _check_structured(d::StructuredDomain)
         ArgumentError("the first dim of a StructuredDomain must be `Node`, got `$(first(names))`")
     )
     allunique(names) || throw(ArgumentError("StructuredDomain dim names must be distinct, got $names"))
-    coords = getfield(d, :coords)
-    spans = getfield(d, :spans)
+    coords = ComradeBase.coords(d)
+    spans = coordspans(d)
     keys(coords) == keys(spans) || throw(
         ArgumentError("coordinate names $(keys(coords)) and span names $(keys(spans)) differ")
     )
@@ -205,6 +213,7 @@ function _check_coord(k, a, span, ds, names)
     return nothing
 end
 
+DD.dims(d::StructuredDomain) = DD.dims(getfield(d, :coords))
 @inline Base.keys(d::StructuredDomain) = map(DD.name, dims(d))
 Base.axes(d::StructuredDomain) = map(dm -> axes(parent(dm), 1), dims(d))
 
@@ -214,29 +223,20 @@ Base.axes(d::StructuredDomain) = map(dm -> axes(parent(dm), 1), dims(d))
 Returns a `NamedTuple` mapping each coordinate given to `d` to the tuple of dim names it
 spans.
 """
-coordspans(d::StructuredDomain) = getfield(d, :spans)
+coordspans(d::StructuredDomain) = map(ds -> map(DD.name, ds), DD.layerdims(getfield(d, :coords)))
 
 """
     coords(d::StructuredDomain)
 
 Returns the `NamedTuple` of coordinate arrays given to `d`, without derived coordinates.
 """
-coords(d::StructuredDomain) = getfield(d, :coords)
+coords(d::StructuredDomain) = DD.data(getfield(d, :coords))
 
 function DD.rebuild(
-        d::StructuredDomain, dims, coords = getfield(d, :coords),
-        spans = getfield(d, :spans), executor = getfield(d, :executor),
-        header = getfield(d, :header)
+        d::StructuredDomain; dims = dims(d), coords = coords(d),
+        executor = executor(d), header = header(d)
     )
-    return StructuredDomain(dims, coords, spans, executor, header)
-end
-
-function DD.rebuild(
-        d::StructuredDomain; dims = getfield(d, :dims), coords = getfield(d, :coords),
-        spans = getfield(d, :spans), executor = getfield(d, :executor),
-        header = getfield(d, :header)
-    )
-    return rebuild(d, dims, coords, spans, executor, header)
+    return StructuredDomain(DD.rebuild(getfield(d, :coords); data = coords, dims), executor, header)
 end
 
 struct CoordColumn{A, P}
@@ -281,17 +281,14 @@ function _image_eltype(cs::NamedTuple, K::Symbol)
 end
 
 function _columns(d::StructuredDomain)
-    names = keys(d)
     ds = dims(d)
     cs = coords(d)
-    pos = map(span -> map(s -> _dimposition(s, names), span), values(coordspans(d)))
+    pos = map(ld -> DD.dimnum(ds, ld), values(DD.layerdims(getfield(d, :coords))))
     return merge(
         NamedTuple{keys(cs)}(map(CoordColumn, values(cs), pos)),
         _lookup_column(Val(:Ti), cs, ds), _lookup_column(Val(:Fr), cs, ds)
     )
 end
-
-_dimposition(s::Symbol, names) = something(findfirst(==(s), names))
 
 function _lookup_column(::Val{K}, cs::NamedTuple, ds) where {K}
     (haskey(cs, K) || !DD.hasdim(ds, DD.name2dim(K))) && return (;)
@@ -303,23 +300,12 @@ function _shaped(c::CoordColumn, target, sz)
     return reshape(c.data, map(t -> t in c.pos ? sz[t] : 1, target))
 end
 
-_as_array(x::AbstractArray) = x
-_as_array(x) = fill(x)
-
-function _slice_domain(f, d::StructuredDomain, I::Tuple, newdims::Tuple)
+function _slice_domain(f, d::StructuredDomain, I::Tuple)
     length(I) == ndims(d) || throw(
         ArgumentError("indexing a map over a StructuredDomain needs $(ndims(d)) indices, got $(length(I))")
     )
-    names = keys(d)
-    kept = map(DD.name, newdims)
-    position(s) = something(findfirst(==(s), names))
-    cs = coords(d)
-    sp = coordspans(d)
-    sliced = map(cs, sp) do data, span
-        return _as_array(f(data, map(s -> I[position(s)], span)...))
-    end
-    newspans = map(span -> filter(in(kept), span), sp)
-    return StructuredDomain(newdims, sliced, newspans, executor(d), header(d))
+    stack = getfield(d, :coords)
+    return StructuredDomain(f(stack, map(rebuild, dims(stack), I)...), executor(d), header(d))
 end
 
 Base.propertynames(d::StructuredDomain) = keys(_columns(d))

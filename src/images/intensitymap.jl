@@ -276,7 +276,7 @@ function _slicemap(f, img::StructuredMap, data, I, name)
     if !DD.hasdim(newdims, Node)
         return DD.DimArray(data, newdims; refdims = newrefdims, name, metadata = metadata(img))
     end
-    return IntensityMap(data, _slice_domain(f, axisdims(img), I, newdims), newrefdims, name)
+    return IntensityMap(data, _slice_domain(f, axisdims(img), I), newrefdims, name)
 end
 
 @inline function DD.rebuild(

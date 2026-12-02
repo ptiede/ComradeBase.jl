@@ -103,6 +103,13 @@ using ComradeBase: StructuredDomain, Node, coordspans, allocate_vismap, allocate
         @test size(p) == (2, nti, 1)
         @test axisdims(p).U ≈ d.U[2:3, :, 1:1]
 
+        @inferred img[Node = 2:3]
+        @inferred img[Node = [3, 1]]
+        @inferred img[Fr = 2]
+        @inferred view(img, Ti = 3)
+        @inferred domainpoints(d)[2, 3, 1]
+        @inferred ComradeBase.shapedcoords(d)
+
         vw = view(img, Ti = 3)
         @test vw isa IntensityMap
         @test parent(vw) isa SubArray
@@ -127,6 +134,11 @@ using ComradeBase: StructuredDomain, Node, coordspans, allocate_vismap, allocate
         @test coordspans(axisdims(x)) == (U = (:Node,), V = (:Node,), u = (:Node,), Fr = (:Node,))
         @test axisdims(x).u == u
         @test axisdims(x).U == d.U[:, 2]
+
+        dw = StructuredDomain((Node(npt), Fr(1:nfr)); U = randn(npt, nfr), V = randn(npt, nfr), w = fr => (:Fr,))
+        y = IntensityMap(randn(npt, nfr), dw)[Fr = 2]
+        @test coordspans(axisdims(y)) == (U = (:Node,), V = (:Node,), w = ())
+        @test axisdims(y).w == fill(fr[2])
     end
 
     @testset "rectilinear-only methods" begin
