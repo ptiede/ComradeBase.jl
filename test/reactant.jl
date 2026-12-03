@@ -164,6 +164,21 @@ end
             test_clean_hlo(repr(@code_hlo intensitymap(m2, Reactant.to_rarray(dxy))))
         end
     end
+
+    @testset "any executor runs with ReactantEx under @jit" begin
+        U = 0.2 .* randn(16)
+        V = 0.2 .* randn(16)
+        gs = spatialgrid(10.0, 10.0, 8, 8)
+        ds = StructuredDomain((; U, V))
+        for ex in (KernelAbstractions.CPU(), OhMyThreads.DynamicScheduler())
+            gex = spatialgrid(10.0, 10.0, 8, 8; executor = ex)
+            dex = StructuredDomain((; U, V); executor = ex)
+            @test executor(Reactant.to_rarray(gex)) === ReactantEx()
+            @test executor(Reactant.to_rarray(dex)) === ReactantEx()
+            @test Array(baseimage(@jit(intensitymap(m2, gex)))) ≈ baseimage(intensitymap(m1, gs))
+            @test Array(baseimage(@jit(visibilitymap(m2, dex)))) ≈ baseimage(visibilitymap(m1, ds))
+        end
+    end
 end
 
 # Index ranges along `dim` held by each device, deduplicated and sorted.

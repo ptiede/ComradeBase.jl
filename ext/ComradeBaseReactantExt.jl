@@ -213,31 +213,11 @@ Base.@propagate_inbounds function ComradeBase.rsetindex!(I::Reactant.AnyTracedRA
 end
 
 
-# If inside tracing land we automatically switch the backend to Reactant
-Base.@nospecializeinfer function Reactant.make_tracer(
-        seen,
-        @nospecialize(prev::Union{ComradeBase.Serial, ComradeBase.ThreadsEx}),
-        @nospecialize(path),
-        mode;
-        @nospecialize(track_numbers::Type = Union{}),
-        @nospecialize(sharding = Reactant.Sharding.NoSharding()),
-        @nospecialize(runtime),
-        kwargs...
-    )
-    return ReactantEx()
-end
-
-Base.@nospecializeinfer function Reactant.traced_type_inner(
-        @nospecialize(T::Type{<:Union{ComradeBase.Serial, ComradeBase.ThreadsEx}}),
-        seen,
-        mode::Reactant.TraceMode,
-        @nospecialize(track_numbers::Type),
-        @nospecialize(ndevices),
-        @nospecialize(runtime)
-    )
-    return ReactantEx{Nothing}
-end
-
+# Inside a traced function every domain runs with Reactant; a placed domain keeps its layout.
+tracedexecutor(ex) = ReactantEx()
+tracedexecutor(ex::ReactantEx) = ex
+tracedexecutor(::Type) = ReactantEx{Nothing}
+tracedexecutor(E::Type{<:ReactantEx}) = E
 
 # The executor's layout is host data, so a traced domain keeps the executor as it is.
 Base.@nospecializeinfer function Reactant.make_tracer(
@@ -271,8 +251,9 @@ function ComradeBase._storage(::ReactantEx, ::Type{T}, sz) where {T}
     return similar(TracedRArray{unwrapped_eltype(T)}, sz)
 end
 
-# A StructuredDomain traces its coordinate arrays and executor; its dims, coordinate spans
-# and header stay on the host and are compile-time constants of a traced function.
+# A StructuredDomain traces its coordinate arrays and runs with `ReactantEx`; its dims,
+# coordinate spans and header stay on the host and are compile-time constants of a traced
+# function.
 Base.@nospecializeinfer function Reactant.traced_type_inner(
         @nospecialize(T::Type{<:StructuredDomain}),
         seen,
@@ -284,7 +265,7 @@ Base.@nospecializeinfer function Reactant.traced_type_inner(
     D, S, E, H = T.parameters
     K, _, N, L, SD, R, LD, M, LM = S.parameters
     L2 = Reactant.traced_type_inner(L, seen, mode, track_numbers, ndevices, runtime)
-    E2 = Reactant.traced_type_inner(E, seen, mode, track_numbers, ndevices, runtime)
+    E2 = tracedexecutor(E)
     T2 = NamedTuple{K, Tuple{map(eltype, fieldtypes(L2))...}}
     return StructuredDomain{D, DD.DimStack{K, T2, N, L2, SD, R, LD, M, LM}, E2, H}
 end
@@ -299,7 +280,7 @@ Base.@nospecializeinfer function Reactant.make_tracer(
     )
     stack = getfield(prev, :coords)
     cs = ComradeBase.coords(prev)
-    ex = ComradeBase.executor(prev)
+    ex = tracedexecutor(ComradeBase.executor(prev))
     ci = Base.fieldindex(StructuredDomain, :coords)
     di = Base.fieldindex(DD.DimStack, :data)
     ei = Base.fieldindex(StructuredDomain, :executor)
@@ -325,7 +306,7 @@ Base.@nospecializeinfer function Reactant.make_tracer(
     return StructuredDomain(DD.rebuild(stack; data = tcs), tex, ComradeBase.header(prev))
 end
 
-# A RectiGrid traces only its executor; its dims, header and position angle stay on the host
+# A traced RectiGrid runs with `ReactantEx`; its dims, header and position angle stay on the host
 # and are compile-time constants of a traced function.
 Base.@nospecializeinfer function Reactant.traced_type_inner(
         @nospecialize(T::Type{<:RectiGrid}),
@@ -336,8 +317,7 @@ Base.@nospecializeinfer function Reactant.traced_type_inner(
         @nospecialize(runtime)
     )
     D, E, H, P = T.parameters
-    E2 = Reactant.traced_type_inner(E, seen, mode, track_numbers, ndevices, runtime)
-    return RectiGrid{D, E2, H, P}
+    return RectiGrid{D, tracedexecutor(E), H, P}
 end
 
 Base.@nospecializeinfer function Reactant.make_tracer(
@@ -348,7 +328,7 @@ Base.@nospecializeinfer function Reactant.make_tracer(
         @nospecialize(sharding = Reactant.Sharding.NoSharding()),
         kwargs...
     )
-    ex = ComradeBase.executor(prev)
+    ex = tracedexecutor(ComradeBase.executor(prev))
     ei = Base.fieldindex(RectiGrid, :executor)
     if mode == Reactant.TracedToTypes
         push!(path, Core.Typeof(prev))
