@@ -92,9 +92,14 @@ function _place(img::IntensityMap, layout::ShardLayout)
     return IntensityMap(vals, _place(axisdims(img), layout), DD.refdims(img), DD.name(img))
 end
 
-_place(g::AbstractRectiGrid, ::ShardLayout) = g
+# Maps on a domain span all of its dims, so `_sharding` checks the layout against them.
+function _place(g::AbstractRectiGrid, layout::ShardLayout)
+    _sharding(_dimnames(g), layout)
+    return g
+end
 
 function _place(d::StructuredDomain, layout::ShardLayout)
+    _sharding(_dimnames(d), layout)
     cs = map(ComradeBase.coords(d), ComradeBase.coordspans(d)) do c, span
         Reactant.to_rarray(c; sharding = _sharding(span, layout))
     end
@@ -120,8 +125,6 @@ function _blockvisibilities(img, vis::StructuredDomain, layout::ShardLayout)
     )
     nodeaxes = mapreduce(pd -> _meshaxes(layout.axes[DD.name(pd)]), (a, b) -> (a..., b...), pdims)
     vislayout = ShardLayout(layout.mesh, merge(layout.axes, (; Node = nodeaxes)))
-    # Maps on the domain span all of its dims.
-    _sharding(keys(vis), vislayout)
     nblocks = map(pd -> _nshards(layout, DD.name(pd)), pdims)
     return ComradeBase._blockdomain(_onhost(vis), pdims, nblocks), vislayout
 end

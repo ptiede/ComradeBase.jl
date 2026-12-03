@@ -342,6 +342,8 @@ end
             @test Array(baseimage(vis)) ≈ baseimage(visibilitymap(m, dvf))
             @test stored_blocks(baseimage(vis), 2) == split_blocks(nf, ndev)
             @test_throws "dimension `Ti` is not a dimension of the StructuredDomain; available dimensions are (:Node, :Fr)" todevice(dvf, ShardLayout(mesh; Ti = :d))
+            @test_throws "an array with dims (:Node, :Fr) would be split over the mesh axes (Node = :d, Fr = :d), which use a mesh axis twice" todevice(dvf, ShardLayout(mesh; Node = :d, Fr = :d))
+            @test_throws "an array with dims (:X, :Y) would be split over the mesh axes (X = :d, Y = :d), which use a mesh axis twice" todevice(spatialgrid(10.0, 10.0, 8, 8), ShardLayout(mesh; X = :d, Y = :d))
         end
 
         @testset "StructuredDomain along Node" begin
