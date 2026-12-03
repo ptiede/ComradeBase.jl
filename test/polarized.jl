@@ -468,7 +468,8 @@ end
             simg = todevice(img, ShardLayout(mesh; X = :d))
             @test simg isa StokesMap
             @test baseimage(simg) isa FieldDimArray
-            @test axisdims(simg) === axisdims(img)
+            @test dims(axisdims(simg)) === dims(axisdims(img))
+            @test executor(axisdims(simg)) === ReactantEx(ShardLayout(mesh; X = :d))
             @test stored_blocks(dense(simg), 1) == split_blocks(nx, ndev)
             @test stored_blocks(dense(simg), 3) == [1:4]
             r = @jit times2(simg)
