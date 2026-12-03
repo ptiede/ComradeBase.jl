@@ -253,7 +253,18 @@ end
             nx = 2ndev
             img = IntensityMap(rand(nx, 6), spatialgrid(10.0, 10.0, nx, 6))
             simg = todevice(img, ShardLayout(mesh; X = :d))
-            @test axisdims(simg) === axisdims(img)
+            sg = axisdims(simg)
+            @test dims(sg) === dims(axisdims(img))
+            @test executor(sg) === ReactantEx(ShardLayout(mesh; X = :d))
+            img2 = IntensityMap(rand(nx, 6), axisdims(img))
+            simg2 = todevice(img2, sg)
+            @test axisdims(simg2) === sg
+            @test stored_blocks(baseimage(simg2), 1) == split_blocks(nx, ndev)
+            back = tohost(simg2, axisdims(img))
+            @test axisdims(back) === axisdims(img)
+            @test baseimage(back) == baseimage(img2)
+            @test_throws "the domain is not sharded" todevice(img2, axisdims(img))
+            @test_throws "the map's dims must equal the grid's dims" todevice(IntensityMap(rand(nx, 6), spatialgrid(5.0, 5.0, nx, 6)), sg)
             f(a) = baseimage(a) .* 2 .+ sum(baseimage(a))
             @test Array(@jit(f(simg))) ≈ f(img)
             @test stored_blocks(baseimage(simg), 1) == split_blocks(nx, ndev)
@@ -296,6 +307,9 @@ end
             @test Float64(@jit(f(simg))) ≈ f(img)
             @test stored_blocks(parent(baseimage(simg)), 1) == split_blocks(nx, ndev)
             @test stored_blocks(parent(baseimage(simg)), 3) == [1:4]
+            back = tohost(simg, axisdims(img))
+            @test axisdims(back) === axisdims(img)
+            @test baseimage(stokes(back, :Q)) == baseimage(stokes(img, :Q))
         end
 
         @testset "Raw sharding of a (Node,) StructuredDomain" begin
@@ -378,7 +392,8 @@ end
                 g = RectiGrid((X(range(-10.0, 10.0; length = 6)), Y(range(-10.0, 10.0; length = 6)), Ti([0.0, 0.5, 0.8, 1.2]), Fr([86.0e9, 230.0e9])))
                 img = IntensityMap(rand(6, 6, 4, 2), g)
                 simg = todevice(img, ShardLayout(mesh22; Ti = :t, Fr = :f))
-                @test axisdims(simg) === g
+                @test dims(axisdims(simg)) === dims(g)
+                @test executor(axisdims(simg)) === ReactantEx(ShardLayout(mesh22; Ti = :t, Fr = :f))
                 @test stored_blocks(baseimage(simg), 3) == split_blocks(4, 2)
                 @test stored_blocks(baseimage(simg), 4) == split_blocks(2, 2)
                 @test stored_blocks(baseimage(simg), 1) == [1:6]
@@ -402,7 +417,8 @@ end
             dd = DualDomain(gim, dvf)
             sdd = todevice(dd, ShardLayout(mesh; Fr = :d))
             @test sdd isa DualDomain
-            @test imgdomain(sdd) === gim
+            @test dims(imgdomain(sdd)) === dims(gim)
+            @test executor(imgdomain(sdd)) === ReactantEx(ShardLayout(mesh; Fr = :d))
             @test dims(visdomain(sdd)) === dims(dvf)
             @test stored_blocks(ComradeBase.coords(visdomain(sdd)).U, 2) == split_blocks(nf, ndev)
             @test !haskey(ComradeBase.coords(visdomain(sdd)), :valid)
@@ -447,7 +463,12 @@ end
             @test axisdims(rback) === rv
             @test baseimage(rback) == baseimage(rdata)
             @test_throws "its `Node` lookup must hold each of the domain's `Node` values" tohost(sdata, StructuredDomain((; U = randn(n + 1), V = randn(n + 1))))
+            pdata = IntensityMap(FieldDimArray{StokesParams}(randn(n, 4)), vis)
+            pback = tohost(todevice(pdata, sv; pad = zero(eltype(pdata))), vis)
+            @test baseimage(stokes(pback, :U)) == baseimage(stokes(pdata, :U))
             w = todevice(IntensityMap(ones(n), vis), sv; pad = 0.0)
+            wd = todevice(DD.DimArray(ones(n), dims(vis)), sv; pad = 0.0)
+            @test Array(baseimage(wd)) == (slots .!= 0)
             @test Array(baseimage(w)) == (slots .!= 0)
 
             m = BlobTest(4.0)

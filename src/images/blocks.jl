@@ -114,32 +114,47 @@ function _slots(points::Tuple, d::StructuredDomain)
     return map(I -> L[at[nodes[I[1]]], Base.tail(Tuple(I))...], CartesianIndices(map(length, points)))
 end
 
+function tohost(x::RectiMap, g::AbstractRectiGrid)
+    dims(axisdims(x)) == dims(g) || throw(
+        DimensionMismatch("the map's dims must equal the grid's dims; got $(dims(axisdims(x))) and $(dims(g))")
+    )
+    return IntensityMap(hostarray(baseimage(x)), g, refdims(x), DD.name(x))
+end
+
 function tohost(x::StructuredMap, d::StructuredDomain)
     xd = axisdims(x)
     keys(xd) == keys(d) && Base.tail(dims(xd)) == Base.tail(dims(d)) || throw(
         DimensionMismatch("the map's dims $(keys(xd)) must equal the domain's dims $(keys(d)), apart from the `Node` lookup")
     )
-    parent(DD.lookup(first(dims(d)))) ⊆ parent(DD.lookup(first(dims(xd)))) || throw(
+    at = Dict(v => s for (s, v) in pairs(parent(DD.lookup(first(dims(xd))))) if !iszero(v))
+    nodes = parent(DD.lookup(first(dims(d))))
+    all(n -> haskey(at, n), nodes) || throw(
         ArgumentError("the map is not defined on the points of the domain: its `Node` lookup must hold each of the domain's `Node` values")
     )
-    vals = Array(baseimage(x))
-    return IntensityMap(vals[_slots(dims(d), xd)], d, refdims(x), DD.name(x))
+    vals = hostarray(baseimage(x))
+    Base.require_one_based_indexing(vals)
+    rest = ntuple(_ -> Colon(), ndims(vals) - 1)
+    return IntensityMap(vals[map(n -> at[n], nodes), rest...], d, refdims(x), DD.name(x))
 end
 
+# A host copy of `v`; a `FieldDimArray` keeps its layout.
+hostarray(v) = Array(v)
+hostarray(v::FieldDimArray{T}) where {T} = FieldDimArray{T}(hostarray(parent(v)))
+
 # The values of `x` laid out on the points of `d`, with `pad` in the padding slots.
-function _blockvalues(x::StructuredMap, d::StructuredDomain, pad)
-    xd = axisdims(x)
-    map(DD.name, dims(xd)) == keys(d) && Base.tail(dims(xd)) == Base.tail(dims(d)) || throw(
-        DimensionMismatch("the map's dims $(keys(xd)) must equal the domain's dims $(keys(d)), apart from the `Node` lookup")
+function _blockvalues(x::DD.AbstractDimArray, d::StructuredDomain, pad)
+    xdims = dims(x)
+    map(DD.name, xdims) == keys(d) && Base.tail(xdims) == Base.tail(dims(d)) || throw(
+        DimensionMismatch("the map's dims $(map(DD.name, xdims)) must equal the domain's dims $(keys(d)), apart from the `Node` lookup")
     )
     slots = parent(DD.lookup(first(dims(d))))
     real = findall(!=(0), slots)
-    nodes = parent(DD.lookup(first(dims(xd))))
+    nodes = parent(DD.lookup(first(xdims)))
     at = Dict(v => i for (i, v) in pairs(nodes))
     length(at) == length(nodes) == length(real) && all(s -> haskey(at, slots[s]), real) || throw(
         ArgumentError("the map is not defined on the points of the domain: its `Node` lookup must hold each of the domain's `Node` values other than 0 (padding) once")
     )
-    v = baseimage(x)
+    v = parent(x)
     Base.require_one_based_indexing(v)
     y = similar(v, (length(slots), Base.tail(size(v))...))
     copyto!(selectdim(y, 1, real), selectdim(v, 1, map(s -> at[slots[s]], real)))

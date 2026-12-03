@@ -95,7 +95,7 @@ end
 # Maps on a domain span all of its dims, so `_sharding` checks the layout against them.
 function _place(g::AbstractRectiGrid, layout::ShardLayout)
     _sharding(_dimnames(g), layout)
-    return g
+    return ComradeBase.rebuild(g; executor = ReactantEx(layout))
 end
 
 function _place(d::StructuredDomain, layout::ShardLayout)
@@ -143,14 +143,24 @@ function _nshards(layout::ShardLayout, name)
     return prod(a -> mesh.axis_sizes[findfirst(==(a), mesh.axis_names)], _meshaxes(layout.axes[name]))
 end
 
-function ComradeBase.todevice(x::ComradeBase.StructuredMap, d::StructuredDomain; pad = zero(eltype(x)))
+placedlayout(ex::ReactantEx{<:ShardLayout}) = ex.layout
+placedlayout(ex) = throw(ArgumentError("the domain is not sharded; place it with `todevice(domain, layout)` first"))
+
+function ComradeBase.todevice(x::DD.AbstractDimArray, d::StructuredDomain; pad = zero(eltype(x)))
     _check_runtime()
-    ex = ComradeBase.executor(d)
-    ex isa ReactantEx && ex.layout isa ShardLayout || throw(
-        ArgumentError("the domain is not sharded; place it with `todevice(domain, layout)` first")
-    )
-    vals = Reactant.to_rarray(ComradeBase._blockvalues(x, d, pad); sharding = _sharding(keys(d), ex.layout))
+    layout = placedlayout(ComradeBase.executor(d))
+    vals = Reactant.to_rarray(ComradeBase._blockvalues(x, d, pad); sharding = _sharding(keys(d), layout))
     return IntensityMap(vals, d, DD.refdims(x), DD.name(x))
+end
+
+function ComradeBase.todevice(x::ComradeBase.RectiMap, g::AbstractRectiGrid)
+    _check_runtime()
+    layout = placedlayout(ComradeBase.executor(g))
+    dims(axisdims(x)) == dims(g) || throw(
+        DimensionMismatch("the map's dims must equal the grid's dims; got $(dims(axisdims(x))) and $(dims(g))")
+    )
+    vals = Reactant.to_rarray(baseimage(x); sharding = _sharding(_dimnames(g), layout))
+    return IntensityMap(vals, g, DD.refdims(x), DD.name(x))
 end
 
 ComradeBase._isbool(::Type{<:Reactant.TracedRNumber{Bool}}) = true

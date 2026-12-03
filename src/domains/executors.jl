@@ -68,7 +68,8 @@ _ismeshaxes(_) = false
 
 """
     todevice(x, layout::ShardLayout)
-    todevice(x::IntensityMap, d::StructuredDomain; pad = zero(eltype(x)))
+    todevice(x::AbstractDimArray, d::StructuredDomain; pad = zero(eltype(x)))
+    todevice(x::IntensityMap, g::RectiGrid)
     todevice(x, sharding::Reactant.Sharding.AbstractSharding)
 
 Return a copy of `x` whose arrays are placed on the device mesh, split along the dimensions
@@ -79,10 +80,10 @@ With a `ShardLayout`, `x` is an `IntensityMap`, a `RectiGrid`, a `StructuredDoma
 element. Every dimension named in `layout` must be a dimension of `x` (of either domain, for
 a dual domain); for a collection, of every element.
 
-- `IntensityMap`: its values, and the coordinates of a `StructuredDomain` it is defined on.
+- `IntensityMap`: its values, and its domain.
 - `StructuredDomain`: each coordinate along the dims it spans; the executor becomes
   `ReactantEx(layout)`.
-- `RectiGrid`: returned unchanged.
+- `RectiGrid`: the executor becomes `ReactantEx(layout)`; the dims stay on the host.
 - `AbstractDualDomain`: both domains, rebuilt with `Accessors.@set` on the fields
   `imgdomain` and `visdomain`. Dual domains that hold more device data add a method to
   `ComradeBase._placederived`.
@@ -96,13 +97,15 @@ this layout. Each device's points keep their relative order. The `Node` lookup h
 slot's original `Node` value and `0` for padding; padding slots have zero baselines,
 `valid = false`, and a plane coordinate inside the device's first plane.
 
-The second form places the map `x`, defined on the points of `d` before sharding, the way
-`d` is laid out: padding slots, filled with `pad`, are inserted where `d` has them, and the
-values are split by the layout of `d`'s executor. Values are matched to slots by `Node`.
-A map on the host returns to the original points with `x[Node(At(nodes))]`, where `nodes`
-is the original `Node` lookup.
+The second form places `x`, an `IntensityMap` or other `AbstractDimArray` over the dims of
+`d` before sharding, the way `d` is laid out: padding slots, filled with `pad`, are inserted
+where `d` has them, and the values are split by the layout of `d`'s executor. Values are
+matched to slots by `Node`. [`tohost`](@ref) returns the placed map to the host domain.
 
-The third form passes `sharding` directly to `Reactant.to_rarray`. A dimension whose
+The third form places the map `x`, defined on a grid with the dims of `g`, the way `g` is
+laid out.
+
+The fourth form passes `sharding` directly to `Reactant.to_rarray`. A dimension whose
 length is not a multiple of the number of devices along its mesh axes is padded.
 
 Requires Reactant to be loaded with its IFRT runtime (the Reactant preference
@@ -113,13 +116,15 @@ function todevice end
 """
     tohost(x, placed)
     tohost(x::StructuredMap, d::StructuredDomain)
+    tohost(x::RectiMap, g::RectiGrid)
 
 Return `x`, a value laid out on the devices like `placed`, as host arrays in the layout it
 had before `todevice` placed it. Packages whose `todevice(x, placed)` gives values a device
 layout of their own add methods.
 
 The second form returns `x`, a map on a domain placed from `d`, as a map on `d`: padding
-slots are dropped and the values follow `d`'s `Node` order.
+slots are dropped and the values follow `d`'s `Node` order. The third form returns `x`, a
+map on a grid placed from `g`, as a map on `g`.
 """
 function tohost end
 
