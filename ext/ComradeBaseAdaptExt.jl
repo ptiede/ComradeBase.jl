@@ -18,7 +18,12 @@ function Adapt.adapt_structure(to, A::ComradeBase.AbstractSingleDomain)
 end
 
 function Adapt.adapt_structure(to, d::ComradeBase.StructuredDomain)
-    return rebuild(d; coords = Adapt.adapt_structure(to, ComradeBase.coords(d)))
+    return rebuild(
+        d;
+        coords = Adapt.adapt_structure(to, ComradeBase.coords(d)),
+        dims = Adapt.adapt_structure(to, dims(d)),
+        refdims = Adapt.adapt_structure(to, DimensionalData.refdims(d))
+    )
 end
 
 function Adapt.adapt_structure(to, A::ComradeBase.LazyGrid)

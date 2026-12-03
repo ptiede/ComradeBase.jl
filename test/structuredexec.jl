@@ -100,11 +100,16 @@ end
         @test baseimage(intensitymap(GaussTest(), dxyv)) == baseimage(intensitymap(GaussTest(), dxyc))
     end
 
-    @testset "Adapt converts coordinates and keeps dims" begin
+    @testset "Adapt converts coordinates, lookups and reference dims" begin
         da = Adapt.adapt(DoubleFloats(), d2)
         @test ComradeBase.coords(da).U == 2 .* U2
         @test ComradeBase.coords(da).V == 2 .* V2
-        @test dims(da) === dims(d2)
+        @test ComradeBase.basedim(dims(da, Fr)) == 2 .* fr
+        @test ComradeBase.basedim(dims(da, Node)) == ComradeBase.basedim(dims(d2, Node))
+        dslice = axisdims(view(IntensityMap(zeros(npt, length(fr)), d2), Fr = 2))
+        ds = Adapt.adapt(DoubleFloats(), dslice)
+        @test only(parent(DD.lookup(DD.refdims(ds), Fr))) == 2 * fr[2]
+        @test first(domainpoints(ds)).Fr == 2 * fr[2]
     end
 
     @testset "unknown ThreadsEx scheduler throws" begin
