@@ -157,6 +157,8 @@ end
         @test_throws "the dims (:Node, :Ti) it spans have axes" StructuredDomain((Node(npt), Ti(ti)); U = randn(npt, 2) => (:Node, :Ti))
         @test_throws "must be a dim name or a tuple of dim names" StructuredDomain((Node(npt),); U = u => 1)
         @test_throws "must be an array or `array => (dim names...)`" StructuredDomain((Node(npt),); U = 1.0)
+        @test_throws "no coordinate spans the dim `Ti`" StructuredDomain((Node(npt), Ti(ti)); U = u, Ti = u)
+        @test_throws "no coordinate spans the dim `Node`" StructuredDomain((Node(npt), Fr(fr)))
         @test_throws "`valid` must have a Bool element type" StructuredDomain((Node(npt),); U = u, valid = ones(npt))
         @test_throws "needs at least one coordinate" StructuredDomain(NamedTuple())
         d = StructuredDomain((Node(npt), Ti(ti)); U = randn(npt, nti))

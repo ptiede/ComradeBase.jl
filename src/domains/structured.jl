@@ -185,6 +185,12 @@ function _check_structured(d::StructuredDomain)
     for k in keys(coords)
         _check_coord(k, coords[k], spans[k], ds, names)
     end
+    spanned = reduce(union, map(c -> c.pos, values(_columns(d))); init = ())
+    for (p, n) in pairs(names)
+        p in spanned || throw(
+            ArgumentError("no coordinate spans the dim `$n`, so the points would repeat along it; coordinates span $spans")
+        )
+    end
     if haskey(coords, :valid)
         _isbool(eltype(coords.valid)) || throw(
             ArgumentError("coordinate `valid` must have a Bool element type, got $(eltype(coords.valid))")
