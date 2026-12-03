@@ -172,6 +172,11 @@ function _check_structured(d::StructuredDomain)
         ArgumentError("the first dim of a StructuredDomain must be `Node`, got `$(first(names))`")
     )
     allunique(names) || throw(ArgumentError("StructuredDomain dim names must be distinct, got $names"))
+    for r in refdims(d)
+        length(r) == 1 || throw(
+            ArgumentError("a reference dim of a StructuredDomain holds one value, but `$(DD.name(r))` has $(length(r))")
+        )
+    end
     coords = ComradeBase.coords(d)
     spans = coordspans(d)
     keys(coords) == keys(spans) || throw(
@@ -232,11 +237,19 @@ Returns the `NamedTuple` of coordinate arrays given to `d`, without derived coor
 """
 coords(d::StructuredDomain) = DD.data(getfield(d, :coords))
 
+"""
+    refdims(d::StructuredDomain)
+
+Returns the dims removed from `d` by indexing with a scalar, each holding the one value
+indexed.
+"""
+DD.refdims(d::StructuredDomain) = DD.refdims(getfield(d, :coords))
+
 function DD.rebuild(
-        d::StructuredDomain; dims = dims(d), coords = coords(d),
+        d::StructuredDomain; dims = dims(d), coords = coords(d), refdims = refdims(d),
         executor = executor(d), header = header(d)
     )
-    return StructuredDomain(DD.rebuild(getfield(d, :coords); data = coords, dims), executor, header)
+    return StructuredDomain(DD.rebuild(getfield(d, :coords); data = coords, dims, refdims), executor, header)
 end
 
 struct CoordColumn{A, P}
@@ -284,16 +297,20 @@ function _columns(d::StructuredDomain)
     ds = dims(d)
     cs = coords(d)
     pos = map(ld -> DD.dimnum(ds, ld), values(DD.layerdims(getfield(d, :coords))))
+    rds = refdims(d)
     return merge(
         NamedTuple{keys(cs)}(map(CoordColumn, values(cs), pos)),
-        _lookup_column(Val(:Ti), cs, ds), _lookup_column(Val(:Fr), cs, ds)
+        _lookup_column(Val(:Ti), cs, ds, rds), _lookup_column(Val(:Fr), cs, ds, rds)
     )
 end
 
-function _lookup_column(::Val{K}, cs::NamedTuple, ds) where {K}
-    (haskey(cs, K) || !DD.hasdim(ds, DD.name2dim(K))) && return (;)
-    p = DD.dimnum(ds, DD.name2dim(K))
-    return NamedTuple{(K,)}((CoordColumn(basedim(ds[p]), (p,)),))
+# A dim gives its lookup as a column; a reference dim gives its one value at every point.
+function _lookup_column(::Val{K}, cs::NamedTuple, ds, rds) where {K}
+    D = DD.name2dim(K)
+    haskey(cs, K) && return (;)
+    DD.hasdim(ds, D) && return NamedTuple{(K,)}((CoordColumn(basedim(DD.dims(ds, D)), (DD.dimnum(ds, D),)),))
+    DD.hasdim(rds, D) && return NamedTuple{(K,)}((CoordColumn(basedim(DD.dims(rds, D)), ()),))
+    return (;)
 end
 
 function _shaped(c::CoordColumn, target, sz)
@@ -347,6 +364,7 @@ end
 
 Returns a lazy array with `size(d)` whose element `I` is a `NamedTuple` of the point's
 coordinates, with `Ti` and `Fr` the lookup values when no coordinate of that name is given.
+A `Ti` or `Fr` dim removed by indexing with a scalar gives its value at every point.
 """
 domainpoints(d::StructuredDomain) = StructuredPoints(_columns(d), size(d))
 

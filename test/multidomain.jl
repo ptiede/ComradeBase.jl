@@ -14,7 +14,8 @@ function plane_coords(N, planes)
     return U, V
 end
 
-# Selecting a plane by its Ti and Fr values gives the (Node,) domain of that plane.
+# Selecting a plane by its Ti and Fr values gives the (Node,) domain of that plane, whose
+# points hold the plane's Ti and Fr.
 function planes_match(N, planes)
     U, V = plane_coords(N, planes)
     npt = size(U, 1)
@@ -25,8 +26,9 @@ function planes_match(N, planes)
         sel = map((p, i) -> DD.rebuild(p, DD.At(parent(p)[i])), planes, Tuple(I))
         for order in (sel, reverse(sel))
             sub = img[order...]
+            plane = NamedTuple{map(DD.name, planes)}(map((p, i) -> parent(p)[i], planes, Tuple(I)))
             g = StructuredDomain((U = U[:, I], V = V[:, I]))
-            C = C && (domainpoints(axisdims(sub)) == domainpoints(g))
+            C = C && (domainpoints(axisdims(sub)) == map(p -> merge(p, plane), domainpoints(g)))
         end
     end
     return C

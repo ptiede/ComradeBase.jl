@@ -150,6 +150,22 @@ using ComradeBase: StructuredDomain, Node, coordspans, allocate_vismap, allocate
         @test axisdims(y).w == fill(fr[2])
     end
 
+    @testset "scalar plane slices" begin
+        d = StructuredDomain((Node(npt), Ti(ti), Fr(fr)); U = randn(npt, nti, nfr), V = randn(npt, nti))
+        img = IntensityMap(randn(npt, nti, nfr), d)
+        g = axisdims(img[Node = 1:3, Fr = 2])
+        @test DD.refdims(g) == (Fr([fr[2]]),)
+        @test domainpoints(g)[2, 3] == (U = d.U[2, 3, 2], V = d.V[2, 3], Ti = ti[3], Fr = fr[2])
+        @test ComradeBase.shapedcoords(g).Fr == fill(fr[2], 1, 1)
+        @test g.Fr == [fr[2]]
+        @inferred domainpoints(g)[2, 3]
+        @inferred ComradeBase.shapedcoords(g)
+
+        y = img[Ti = 1, Fr = 2]
+        @test domainpoints(y)[4] == (U = d.U[4, 1, 2], V = d.V[4, 1], Ti = ti[1], Fr = fr[2])
+        @test_throws "holds one value, but `Fr` has 2" DD.rebuild(g; refdims = (Fr(fr),))
+    end
+
     @testset "rectilinear-only methods" begin
         img = IntensityMap(rand(npt), StructuredDomain((U = randn(npt), V = randn(npt))))
         @test_throws MethodError pixelsizes(img)
@@ -224,6 +240,13 @@ end
         @test b.ant == [1, 2, 3, 4, 4, 4, 5, 6, 7, 8, 9, 10]
         @test dims(b)[2] == fr
         @test b.U[lookupof(b) .!= 0] == vis.U
+    end
+
+    @testset "a plane-sliced domain keeps its plane" begin
+        s = axisdims(IntensityMap(zeros(n, 2), vis)[Fr = 2])
+        b = ComradeBase._blockdomain(s, (ti,), (2,))
+        @test DD.refdims(b) == DD.refdims(s)
+        @test all(p -> p.Fr == fr[2], domainpoints(b))
     end
 
     @testset "an empty block and an existing valid mask" begin

@@ -305,6 +305,7 @@ Base.@nospecializeinfer function Reactant.make_tracer(
     if mode == Reactant.TracedToTypes
         push!(path, Core.Typeof(prev))
         push!(path, map(d -> collect(basedim(d)), dims(prev)))
+        push!(path, map(d -> collect(basedim(d)), DD.refdims(prev)))
         push!(path, ComradeBase.coordspans(prev))
         push!(path, ComradeBase.header(prev))
         Reactant.make_tracer(seen, cs, path, mode; sharding = csharding, kwargs...)
