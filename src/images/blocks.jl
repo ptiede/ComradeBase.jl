@@ -114,6 +114,18 @@ function _slots(points::Tuple, d::StructuredDomain)
     return map(I -> L[at[nodes[I[1]]], Base.tail(Tuple(I))...], CartesianIndices(map(length, points)))
 end
 
+function tohost(x::StructuredMap, d::StructuredDomain)
+    xd = axisdims(x)
+    keys(xd) == keys(d) && Base.tail(dims(xd)) == Base.tail(dims(d)) || throw(
+        DimensionMismatch("the map's dims $(keys(xd)) must equal the domain's dims $(keys(d)), apart from the `Node` lookup")
+    )
+    parent(DD.lookup(first(dims(d)))) ⊆ parent(DD.lookup(first(dims(xd)))) || throw(
+        ArgumentError("the map is not defined on the points of the domain: its `Node` lookup must hold each of the domain's `Node` values")
+    )
+    vals = Array(baseimage(x))
+    return IntensityMap(vals[_slots(dims(d), xd)], d, refdims(x), DD.name(x))
+end
+
 # The values of `x` laid out on the points of `d`, with `pad` in the padding slots.
 function _blockvalues(x::StructuredMap, d::StructuredDomain, pad)
     xd = axisdims(x)

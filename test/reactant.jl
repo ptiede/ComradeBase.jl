@@ -437,6 +437,16 @@ end
             @test stored_blocks(baseimage(sdata), 1) == split_blocks(Mb * ndev, ndev)
             real = findall(!=(0), slots)
             @test Array(baseimage(sdata))[real] == baseimage(data)
+            back = tohost(sdata, vis)
+            @test axisdims(back) === vis
+            @test baseimage(back) == baseimage(data)
+            rdata = reverse(data; dims = Node)
+            rv = axisdims(rdata)
+            srv = visdomain(todevice(DualDomain(g, rv), ShardLayout(mesh; Ti = :d)))
+            rback = tohost(todevice(rdata, srv), rv)
+            @test axisdims(rback) === rv
+            @test baseimage(rback) == baseimage(rdata)
+            @test_throws "its `Node` lookup must hold each of the domain's `Node` values" tohost(sdata, StructuredDomain((; U = randn(n + 1), V = randn(n + 1))))
             w = todevice(IntensityMap(ones(n), vis), sv; pad = 0.0)
             @test Array(baseimage(w)) == (slots .!= 0)
 
@@ -444,6 +454,7 @@ end
             svis = @jit(visibilitymap(m, sv))
             @test stored_blocks(baseimage(svis), 1) == split_blocks(Mb * ndev, ndev)
             @test Array(baseimage(svis))[real] ≈ baseimage(visibilitymap(m, vis))
+            @test baseimage(tohost(svis, vis)) ≈ baseimage(visibilitymap(m, vis))
             hlo = repr(@code_xla shardy_passes = :to_mhlo_shardings visibilitymap(m, sv))
             for op in ("all-reduce", "all-gather", "collective-permute", "all-to-all")
                 @test !occursin(op, hlo)

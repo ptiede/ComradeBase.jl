@@ -112,10 +112,14 @@ function todevice end
 
 """
     tohost(x, placed)
+    tohost(x::StructuredMap, d::StructuredDomain)
 
 Return `x`, a value laid out on the devices like `placed`, as host arrays in the layout it
 had before `todevice` placed it. Packages whose `todevice(x, placed)` gives values a device
 layout of their own add methods.
+
+The second form returns `x`, a map on a domain placed from `d`, as a map on `d`: padding
+slots are dropped and the values follow `d`'s `Node` order.
 """
 function tohost end
 
