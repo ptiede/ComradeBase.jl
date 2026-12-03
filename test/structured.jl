@@ -47,6 +47,11 @@ end
         @test domainpoints(d2) == domainpoints(StructuredDomain((; U = nt.U, V = nt.V)))
         @test DD.rebuild(d; executor = ThreadsEx()) isa StructuredDomain
         @test executor(DD.rebuild(d; executor = ThreadsEx())) == ThreadsEx()
+        @test DD.rebuild(d; dims = (Node(npt),)) == d
+        @test DD.rebuild(d; dims = (Node(npt),)).U === d.U
+        @test_throws "needs a vector lookup" DD.rebuild(d; dims = (Node(2.5),))
+        d1 = StructuredDomain((; U = [1.0], V = [2.0]))
+        @test DD.rebuild(d1; dims = (Node(1),)) == d1
 
         s = sprint(show, MIME"text/plain"(), d)
         @test occursin("StructuredDomain", s)

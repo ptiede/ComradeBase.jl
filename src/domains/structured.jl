@@ -255,7 +255,8 @@ function DD.rebuild(
         d::StructuredDomain; dims = dims(d), coords = coords(d), refdims = refdims(d),
         executor = executor(d), header = header(d)
     )
-    return StructuredDomain(DD.rebuild(getfield(d, :coords); data = coords, dims, refdims), executor, header)
+    stack = DD.rebuild(getfield(d, :coords); data = coords, dims = _format_structured_dims(dims), refdims)
+    return StructuredDomain(stack, executor, header)
 end
 
 function Base.:(==)(a::StructuredDomain, b::StructuredDomain)
