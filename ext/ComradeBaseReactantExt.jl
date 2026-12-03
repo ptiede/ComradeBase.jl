@@ -47,10 +47,12 @@ function _check_mesh(mesh)
     return nothing
 end
 
+# A sharding without a mesh, such as `NoSharding()`, places on one device on any runtime.
 function _check_sharding_supported(sh)
-    _check_runtime()
     s = Reactant.Sharding.unwrap_shardinfo(sh)
-    hasfield(typeof(s), :mesh) && _check_mesh(s.mesh)
+    hasfield(typeof(s), :mesh) || return nothing
+    _check_runtime()
+    _check_mesh(s.mesh)
     return nothing
 end
 

@@ -207,6 +207,12 @@ end
     @test_throws "single-device meshes are not supported by Reactant" todevice(img0, Reactant.Sharding.DimsSharding(mesh1, (1,), (:d,)))
     @test_throws "must be a `Reactant.Sharding.Mesh`" todevice(img0, ShardLayout(:notamesh; X = :d))
 
+    nos = todevice(img0, Reactant.Sharding.NoSharding())
+    @test baseimage(nos) isa Reactant.ConcreteRArray
+    @test Array(baseimage(nos)) == baseimage(img0)
+    dnos = todevice(StructuredDomain((; U = randn(4), V = randn(4))), Reactant.Sharding.NoSharding())
+    @test ComradeBase.coords(dnos).U isa Reactant.ConcreteRArray
+
     if ndev == 1
         @warn "Multi-device sharding tests skipped: start Julia with XLA_FLAGS=--xla_force_host_platform_device_count=4"
     else
