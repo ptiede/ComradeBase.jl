@@ -162,18 +162,15 @@ const SpatialIntensityMap{T, G <: AbstractRectiGrid, A} = IntensityMap{T, 2, <:S
     spatialdims(g::AbstractRectiGrid)
     spatialdims(img::IntensityMap)
 
-Return the sub-grid spanned by the *first two* dimensions of `g`, dropping any additional
-dimensions such as frequency (`Fr`) or time (`Ti`).
-
-Grids here place the two spatial dimensions first (see `SpatialDims`), so those two
-are `X` and `Y` for any conventionally constructed grid. The names are not checked:
-whatever the first two dimensions are is what you get back.
+Return the grid of the first two dims of `g`, or of the rectilinear grid `img` is defined
+on, without the other dims such as `Ti` and `Fr`. Grids put `X` and `Y` first; the names
+are not checked.
 """
 function spatialdims(g::AbstractRectiGrid)
     ds = dims(g)
     return rebuild(g; dims = ds[1:2])
 end
-spatialdims(img::IntensityMap) = spatialdims(axisdims(img))
+spatialdims(img::RectiMap) = spatialdims(axisdims(img))
 
 """
     IntensityMap(data::AbstractArray, g::AbstractSingleDomain; refdims=(), name=Symbol(""))

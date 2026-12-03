@@ -46,16 +46,18 @@ end
 
 Returns, for each coordinate in `coords`, the index of the plane of `lookup` (a
 DimensionalData lookup or dim) that it belongs to, with the axes of `coords`. For a single
-coordinate `c`, returns its plane index; this form allocates nothing, for evaluation one
-point at a time.
+coordinate `c`, returns its plane index, for evaluation one point at a time; this form
+allocates nothing for a lookup from [`frames`](@ref) or one without intervals.
 
   - `Intervals` sampling: the plane whose interval `[start, stop]` contains the coordinate.
     A coordinate on the boundary shared by two touching intervals belongs to the later one.
-  - any other lookup: the plane whose value equals the coordinate. Repeated values throw.
+  - any other lookup: the plane whose value equals the coordinate. A lookup with a repeated
+    value throws, whatever the coordinate.
 
 A coordinate that matches no plane throws an `ArgumentError` giving the number of such
-coordinates and the first one (for a single coordinate, the coordinate). Comparisons happen in the coordinates' precision, so a
-`Float32` time at a `Float64` interval end can fall outside it. Equality matching is meant
+coordinates and the first one (for a single coordinate, the coordinate). Comparisons happen
+in the coordinates' precision, so a `Float32` time at a `Float64` interval end can fall
+outside it. Equality matching is meant
 for planes built from the data's own values, e.g. a grid `g ⊗ dims(visdomain, Fr)`; use
 [`frames`](@ref) for times.
 """
@@ -79,15 +81,27 @@ function _frameindex1(::DD.Lookups.Intervals, l, c)
 end
 
 function _frameindex1(::Any, l, c)
-    found = 0
-    for (i, v) in pairs(l)
-        _eqkey(v) == _eqkey(c) || continue
-        found == 0 || throw(ArgumentError("the lookup repeats the value $v, so a coordinate equal to it has no unique plane"))
-        found = i
-    end
-    found == 0 && throw(ArgumentError("the coordinate $c matches no plane of the lookup"))
+    checkunique(DD.Lookups.order(l), l)
+    found = findfirst(v -> _eqkey(v) == _eqkey(c), l)
+    found === nothing && throw(ArgumentError("the coordinate $c matches no plane of the lookup"))
     return found
 end
+
+# Repeated values of an ordered lookup are neighbors.
+function checkunique(::DD.Lookups.Ordered, l)
+    for (a, b) in zip(l, Iterators.drop(l, 1))
+        _eqkey(a) == _eqkey(b) && throw(repeatedvalue(a))
+    end
+    return nothing
+end
+function checkunique(::DD.Lookups.Unordered, l)
+    for (i, a) in pairs(l), (j, b) in pairs(l)
+        i < j && _eqkey(a) == _eqkey(b) && throw(repeatedvalue(a))
+    end
+    return nothing
+end
+
+repeatedvalue(v) = ArgumentError("the lookup repeats the value $v, so a coordinate equal to it has no unique plane")
 
 function _frameindex(::DD.Lookups.Intervals, l, coords)
     planes = collect(eachindex(l))
@@ -105,7 +119,7 @@ function _frameindex(::Any, l, coords)
     plane = Dict{eltype(l), Int}()
     for (i, v) in pairs(l)
         k = _eqkey(v)
-        haskey(plane, k) && throw(ArgumentError("the lookup repeats the value $v, so a coordinate equal to it has no unique plane"))
+        haskey(plane, k) && throw(repeatedvalue(v))
         plane[k] = i
     end
     return _assignframes(c -> get(plane, _eqkey(c), nothing), coords)

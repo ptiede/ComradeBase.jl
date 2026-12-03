@@ -165,11 +165,24 @@ end
         @test_throws "the coordinate 1.2 matches no plane of the lookup" frameindex(ti, 1.2)
         @test_throws "the coordinate 0.5 matches no plane of the lookup" frameindex(Ti([0.0, 1.0]), 0.5)
         @test_throws "the lookup repeats the value 1.0" frameindex(Ti([1.0, 1.0]), 1.0)
+        @test_throws "the lookup repeats the value 1.0" frameindex(Ti([1.0, 1.0, 2.0]), 2.0)
+        @test_throws "the lookup repeats the value 2.0" frameindex(Ti([2.0, 1.0, 2.0]), 1.0)
+        @test_throws "the lookup repeats the value 0.0" frameindex(Ti([0.0, -0.0]), 1.0)
+        lfr = DD.lookup(DD.format(Fr([1.0, 2.0, 3.0])))
+        frameindex(lfr, 2.0)
+        @test @allocated(frameindex(lfr, 2.0)) == 0
     end
 
     @test_throws "intervals must be sorted and must not overlap, got [0.0, 2.0] before [1.0, 3.0]" frames(Ti, [0.0, 1.0], [2.0, 3.0])
     @test_throws "intervals must be sorted and must not overlap, got [2.0, 3.0] before [0.0, 1.0]" frames(Ti, [2.0, 0.0], [3.0, 1.0])
     @test_throws "each interval needs start < stop, got [1.0, 1.0]" frames(Ti, [1.0], [1.0])
+end
+
+@testset "spatialdims" begin
+    g = spatialgrid(10.0, 10.0, 4, 4) ⊗ Fr([1.0, 2.0])
+    @test dims(spatialdims(g)) == dims(g)[1:2]
+    @test dims(spatialdims(IntensityMap(rand(4, 4, 2), g))) == dims(g)[1:2]
+    @test_throws MethodError spatialdims(IntensityMap(rand(3), StructuredDomain((; U = rand(3), V = rand(3)))))
 end
 
 @testset "IntensityMap" begin
