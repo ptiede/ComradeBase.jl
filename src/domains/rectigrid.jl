@@ -166,6 +166,25 @@ function DD.rebuild(
     return rebuild(grid, dims, executor, header, posang)
 end
 
+function Base.:(==)(a::RectiGrid, b::RectiGrid)
+    return a === b || (
+        dims(a) == dims(b) && posang(a) == posang(b) &&
+            executor(a) == executor(b) && header(a) == header(b)
+    )
+end
+
+function Base.isequal(a::RectiGrid, b::RectiGrid)
+    return a === b || (
+        isequal(dims(a), dims(b)) && isequal(posang(a), posang(b)) &&
+            isequal(executor(a), executor(b)) && isequal(header(a), header(b))
+    )
+end
+
+function Base.hash(g::RectiGrid, h::UInt)
+    lookups = map(d -> (DD.name(d), basedim(d)), dims(g))
+    return hash((lookups, posang(g), executor(g), header(g)), hash(RectiGrid, h))
+end
+
 """
     gridproduct(g::AbstractRectiGrid, dims::DimensionalData.Dimension...)
     g ⊗ dim

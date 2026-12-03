@@ -54,6 +54,31 @@ end
     head = ComradeBase.MinimalHeader("M87", 90.0, 45, 21312, 230.0e9)
     g = RectiGrid(prect; header = head)
     @test header(g) === head
+
+    @testset "equality by value" begin
+        grect2 = RectiGrid(map(copy, prect))
+        @test grect == grect2 && isequal(grect, grect2) && hash(grect) == hash(grect2)
+        @test grect != RectiGrid(prect; posang = 0.1)
+        @test grect != RectiGrid(prect; executor = ThreadsEx())
+        @test grect != g
+        @test grect != RectiGrid(merge(prect, (; Fr = [230.0, 346.0])))
+
+        gustr2 = StructuredDomain(map(copy, pustr))
+        @test gustr == gustr2 && isequal(gustr, gustr2) && hash(gustr) == hash(gustr2)
+        @test gustr != StructuredDomain(merge(pustr, (; X = pustr.X .+ 1)))
+        @test gustr != StructuredDomain(pustr; executor = ThreadsEx())
+        @test gustr != StructuredDomain(pustr; header = head)
+        @test gustr != StructuredDomain(Base.structdiff(pustr, (; Ti = 0)))
+
+        img = IntensityMap(zeros(size(gustr)), gustr)
+        @test IntensityMap(img, gustr2) === img
+        @test_throws "not the StructuredDomain given" IntensityMap(img, DD.rebuild(gustr; executor = ThreadsEx()))
+
+        planes = IntensityMap(zeros(128, 2), StructuredDomain((Node(128), Fr([1.0, 2.0])); U = randn(128), V = randn(128)))
+        a, b = axisdims(planes[Fr = 1]), axisdims(planes[Fr = 2])
+        @test a != b
+        @test a == DD.rebuild(b; refdims = DD.refdims(a))
+    end
 end
 
 @testset "grid products" begin

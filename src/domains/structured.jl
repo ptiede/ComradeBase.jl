@@ -258,6 +258,25 @@ function DD.rebuild(
     return StructuredDomain(DD.rebuild(getfield(d, :coords); data = coords, dims, refdims), executor, header)
 end
 
+function Base.:(==)(a::StructuredDomain, b::StructuredDomain)
+    return a === b || (
+        getfield(a, :coords) == getfield(b, :coords) && refdims(a) == refdims(b) &&
+            executor(a) == executor(b) && header(a) == header(b)
+    )
+end
+
+function Base.isequal(a::StructuredDomain, b::StructuredDomain)
+    return a === b || (
+        isequal(getfield(a, :coords), getfield(b, :coords)) && isequal(refdims(a), refdims(b)) &&
+            isequal(executor(a), executor(b)) && isequal(header(a), header(b))
+    )
+end
+
+function Base.hash(d::StructuredDomain, h::UInt)
+    lookups = map(x -> (DD.name(x), basedim(x)), (dims(d)..., refdims(d)...))
+    return hash((lookups, coords(d), coordspans(d), executor(d), header(d)), hash(StructuredDomain, h))
+end
+
 struct CoordColumn{A, P}
     data::A
     pos::P
