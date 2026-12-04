@@ -104,40 +104,20 @@ flux(im::RectiMap) = sum(im; dims = (:X, :Y))
 flux(im::SpatialIntensityMap) = sum(im)
 
 """
-    centroid(im::AbstractIntensityMap)
+    centroid(im::IntensityMap)
 
 Computes the image centroid aka the center of light of the image. Positions are the grid's
 [`domainpoints`](@ref), so a grid with a position angle gives the centroid in the rotated frame.
 
+A map on an `X`×`Y` grid gives an `SVector` `[x, y]`. A map with more dims, such as `Fr`,
+gives a map of such vectors over them, with `X` and `Y` of length 1 as in [`flux`](@ref).
+
 For polarized maps we return the centroid for Stokes I only.
 """
 function centroid(im::RectiMap{<:Number})
-    g = spatialdims(im)
-    return mapslices(x -> centroid(IntensityMap(x, g)), im; dims = (:X, :Y))
+    return eachplane(centroidof, SVector{2}, im)
 end
 centroid(im::StokesMap) = centroid(stokes(im, :I))
-
-function centroid(im::RectiMap{<:Number, 2})
-    f = flux(im)
-    g = axisdims(im)
-    moment(h) = sum(pointbroadcasted(h, g) .* im) / f
-    return moment(p -> p.X), moment(p -> p.Y)
-end
-
-"""
-    second_moment(im::AbstractIntensityMap; center=true)
-
-Computes the image second moment tensor of the image.
-By default we really return the second **cumulant** or centered
-second moment, which is specified by the `center` argument.
-
-For polarized maps we return the second moment for Stokes I only.
-"""
-function second_moment(im::RectiMap{T, N}; center = true) where {T <: Number, N}
-    g = spatialdims(im)
-    return mapslices(x -> second_moment(IntensityMap(x, g); center), im; dims = (:X, :Y))
-end
-second_moment(im::StokesMap; center = true) = second_moment(stokes(im, :I); center)
 
 """
     second_moment(im::IntensityMap; center=true)
@@ -146,14 +126,85 @@ Computes the image second moment tensor of the image.
 By default we really return the second **cumulant** or centered
 second moment, which is specified by the `center` argument. Like [`centroid`](@ref), it uses
 the grid's [`domainpoints`](@ref), so a grid with a position angle gives the rotated frame.
+
+A map with more dims than `X` and `Y` gives a map of the 2×2 tensors over them, with `X`
+and `Y` of length 1 as in [`flux`](@ref).
+
+For polarized maps we return the second moment for Stokes I only.
 """
-function second_moment(im::RectiMap{T, 2}; center = true) where {T <: Number}
-    f = flux(im)
+function second_moment(im::RectiMap{<:Number}; center = true)
+    return eachplane(center ? centered : uncentered, SMatrix{2, 2}, im)
+end
+second_moment(im::StokesMap; center = true) = second_moment(stokes(im, :I); center)
+
+centroidof(c, M) = c
+centered(c, M) = M - c * c'
+uncentered(c, M) = M
+
+# `f(c, M)` of the centroid `c` and the second moment `M` about the origin of each `X`×`Y`
+# plane of `im`, in the frame of the grid's `domainpoints`, from one pass over the image: the
+# one result of type `E` for an `X`×`Y` map, else a map of them over the other dims, with `X`
+# and `Y` of length 1 as in `flux`.
+function eachplane(f::F, ::Type{E}, im::RectiMap) where {F, E}
     g = axisdims(im)
-    moment(h) = sum(pointbroadcasted(h, g) .* im) / f
-    xy = moment(p -> p.X * p.Y)
-    m = @SMatrix [moment(p -> p.X^2) xy; xy moment(p -> p.Y^2)]
-    center || return m
-    c = SVector(centroid(im))
-    return m - c * c'
+    # A traced loop cannot carry a range: Reactant traces its integer fields.
+    x = collect(basedim(dims(g)[1]))
+    y = collect(basedim(dims(g)[2]))
+    I = planestack(baseimage(im))
+    Base.require_one_based_indexing(I)
+    R = rotmat(g)
+    out = similar(I, size(I, 3), ncomponents(E))
+    @trace for k in 1:size(I, 3)
+        r = components(f(planemoments(I, k, x, y, R)...))
+        for m in eachindex(r)
+            rsetindex!(out, r[m], k, m)
+        end
+    end
+    return planeresult(E, out, im)
+end
+
+# The centroid and the second moment about the origin of the plane `I[:, :, k]`, whose
+# points are `R * [x[i], y[j]]`, from one pass over it.
+function planemoments(I, k, x, y, R)
+    s00 = zero(eltype(I))
+    s10 = zero(eltype(I))
+    s01 = zero(eltype(I))
+    s20 = zero(eltype(I))
+    s11 = zero(eltype(I))
+    s02 = zero(eltype(I))
+    @trace for j in 1:size(I, 2)
+        a0 = zero(eltype(I))
+        a1 = zero(eltype(I))
+        a2 = zero(eltype(I))
+        @trace for i in 1:size(I, 1)
+            v = rgetindex(I, i, j, k)
+            xi = rgetindex(x, i)
+            a0 += v
+            a1 += v * xi
+            a2 += v * xi^2
+        end
+        yj = rgetindex(y, j)
+        s00 += a0
+        s10 += a1
+        s01 += a0 * yj
+        s20 += a2
+        s11 += a1 * yj
+        s02 += a0 * yj^2
+    end
+    c = R * SVector(s10, s01) / s00
+    M = R * SMatrix{2, 2}(s20, s11, s11, s02) * R' / s00
+    return c, M
+end
+
+# `A` as an array of its leading two dims by all the others.
+planestack(A) = reshape(A, size(A, 1), size(A, 2), :)
+
+function planeresult(::Type{E}, out, ::RectiMap{<:Any, 2}) where {E}
+    return fromcomponents(E, ntuple(m -> rgetindex(out, 1, m), Val(ncomponents(E))))
+end
+
+function planeresult(::Type{E}, out, im::RectiMap) where {E}
+    rdims = DD.reducedims(im, (:X, :Y))
+    data = reshape(out, map(length, rdims)..., size(out, 2))
+    return DD.rebuild(im, FieldDimArray{E, ndims(im)}(data), rdims)
 end

@@ -92,6 +92,18 @@ end
         end
     end
 
+    @testset "moments of a map with planes" begin
+        gf = spatialgrid(10.0, 10.0, 8, 8; posang = 0.3) ⊗ Fr([86.0e9, 230.0e9, 345.0e9])
+        imf = IntensityMap(rand(8, 8, 3), gf)
+        imr = Reactant.to_rarray(imf)
+        @test Array(parent(baseimage(@jit(centroid(imr))))) ≈ parent(baseimage(centroid(imf)))
+        for center in (true, false)
+            @test Array(parent(baseimage(@jit(second_moment(imr; center))))) ≈ parent(baseimage(second_moment(imf; center)))
+        end
+        test_clean_hlo(repr(@code_hlo centroid(imr)))
+        test_clean_hlo(repr(@code_hlo second_moment(imr)))
+    end
+
     @testset "StructuredDomain" begin
         npt = 6
         ti = [0.0, 1.0, 2.0]

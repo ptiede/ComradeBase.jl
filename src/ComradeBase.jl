@@ -9,8 +9,10 @@ using StaticArrays
 using StructArrays
 using Reexport
 using Accessors: @set
+using ReactantCore: @trace
 @reexport using PolarizedTypes
 @reexport using FieldDimArrays
+using FieldDimArrays: ncomponents, fromcomponents, components
 using PrecompileTools
 
 export visibility,

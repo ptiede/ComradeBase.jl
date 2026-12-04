@@ -212,15 +212,21 @@ end
         m = second_moment(imgp)
         for k in 1:3
             plane = IntensityMap(imp[:, :, k, 1], spatialdims(gp))
-            @test c[1, 1, k] == centroid(plane)
-            @test m[:, :, k] == second_moment(plane)
+            @test c[1, 1, k] ≈ centroid(plane)
+            @test m[1, 1, k] ≈ second_moment(plane)
+            @test second_moment(imgp; center = false)[1, 1, k] ≈ second_moment(plane; center = false)
         end
+        @test size(c) == size(m) == (1, 1, 3)
+        @test dims(c) == dims(m) == dims(flux(imgp))
+        @test eltype(c) == SVector{2, Float64}
+        @test centroid(IntensityMap(imp[:, :, 1, 1], spatialdims(gp))) isa SVector{2, Float64}
+        @test eltype(m) == SMatrix{2, 2, Float64, 4}
     end
 
     @testset "moments are in the rotated frame" begin
         point = IntensityMap(zeros(64, 64), RectiGrid((x, y); posang = π / 2))
         point[3, 40] = 1.0
-        c = SVector(centroid(point))
+        c = centroid(point)
         @test c ≈ SVector(values(domainpoints(point)[3, 40]))
         @test second_moment(point; center = false) ≈ c * c'
         @test isapprox(second_moment(point), zeros(2, 2); atol = 1.0e-12)

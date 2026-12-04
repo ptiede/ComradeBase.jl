@@ -163,6 +163,9 @@ function ComradeBase.todevice(x::ComradeBase.RectiMap, g::AbstractRectiGrid)
     return IntensityMap(vals, g, DD.refdims(x), DD.name(x))
 end
 
+# A traced loop cannot carry a lazy reshape or view, so the reshape is materialized.
+ComradeBase.planestack(A::Reactant.AnyTracedRArray) = Reactant.materialize_traced_array(reshape(A, size(A, 1), size(A, 2), :))
+
 ComradeBase._isbool(::Type{<:Reactant.TracedRNumber{Bool}}) = true
 
 # Tracing paths into an `IntensityMap` address struct fields, not array elements.
