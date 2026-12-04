@@ -91,16 +91,16 @@ a dual domain); for a collection, of every element.
 When the layout splits an image plane dim, such as `Ti`, that the visibility domain matches
 through a per-point coordinate rather than a dim, the visibility domain is blocked: the
 points of each device's planes (see [`frameindex`](@ref)) become one contiguous range of
-`Node`, padded to the length of the largest range, and `Node` is split over the mesh axes
+`Rec`, padded to the length of the largest range, and `Rec` is split over the mesh axes
 of those plane dims, in the image's dim order; the visibility domain's executor records
-this layout. Each device's points keep their relative order. The `Node` lookup holds each
-slot's original `Node` value and `0` for padding; padding slots have zero baselines,
+this layout. Each device's points keep their relative order. The `Rec` lookup holds each
+slot's original `Rec` value and `0` for padding; padding slots have zero baselines,
 `valid = false`, and a plane coordinate inside the device's first plane.
 
 The second form places `x`, an `IntensityMap` or other `AbstractDimArray` over the dims of
 `d` before sharding, the way `d` is laid out: padding slots, filled with `pad`, are inserted
 where `d` has them, and the values are split by the layout of `d`'s executor. Values are
-matched to slots by `Node`. [`tohost`](@ref) returns the placed map to the host domain.
+matched to slots by `Rec`. [`tohost`](@ref) returns the placed map to the host domain.
 
 The third form places the map `x`, defined on a grid with the dims of `g`, the way `g` is
 laid out.
@@ -123,7 +123,7 @@ had before `todevice` placed it. Packages whose `todevice(x, placed)` gives valu
 layout of their own add methods.
 
 The second form returns `x`, a map on a domain placed from `d`, as a map on `d`: padding
-slots are dropped and the values follow `d`'s `Node` order. The third form returns `x`, a
+slots are dropped and the values follow `d`'s `Rec` order. The third form returns `x`, a
 map on a grid placed from `g`, as a map on `g`.
 """
 function tohost end

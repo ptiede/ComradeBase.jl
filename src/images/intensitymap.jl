@@ -41,7 +41,7 @@ julia> img = IntensityMap(rand(128, 128), g)
 
 Broadcasting, map, and reductions should all just obey the `DimensionalData` interface.
 For a map over a `StructuredDomain`, indexing slices the coordinates along with the values;
-indexing that drops the `Node` dim returns a `DimArray`, and any other operation that changes
+indexing that drops the `Rec` dim returns a `DimArray`, and any other operation that changes
 the dim names or sizes (e.g. a reduction over `dims`) throws an `ArgumentError`, so apply it
 to `DimArray(img)` instead.
 """
@@ -288,7 +288,7 @@ _slicemap(f, img::RectiMap, data, I, name) = rebuild(img, data, DD.slicedims(f, 
 
 function _slicemap(f, img::StructuredMap, data, I, name)
     newdims, newrefdims = DD.slicedims(f, img, I)
-    if !DD.hasdim(newdims, Node)
+    if !DD.hasdim(newdims, Rec)
         return DD.DimArray(data, newdims; refdims = newrefdims, name, metadata = metadata(img))
     end
     return IntensityMap(data, _slice_domain(f, axisdims(img), I), newrefdims, name)

@@ -50,7 +50,7 @@ const loopexecutors = (
         foreach(ex -> testexvis(vis, m, ex), loopexecutors)
     end
 
-    @testset "StructuredDomain (Node,)" begin
+    @testset "StructuredDomain (Rec,)" begin
         pim = (; X = randn(64), Y = randn(64))
         puv = (; U = u, V = v, Ti = ti, Fr = fr)
         gim = StructuredDomain(pim)
@@ -100,7 +100,7 @@ end
         @test vis ≈ visibilitymap(m, RectiGrid(puv; executor = SerialScheduler()))
     end
 
-    @testset "StructuredDomain (Node,)" begin
+    @testset "StructuredDomain (Rec,)" begin
         pim = (; X = randn(64), Y = randn(64))
         puv = (; U = u, V = v, Ti = ti, Fr = fr)
         gim = StructuredDomain(pim)
@@ -220,7 +220,7 @@ end
 end
 
 @testset "broadcast executor allocation" begin
-    d = StructuredDomain((Node(9), Fr([230.0e9, 345.0e9])); U = 0.1 .* randn(9), V = 0.1 .* randn(9, 2), executor = CPU())
+    d = StructuredDomain((Rec(9), Fr([230.0e9, 345.0e9])); U = 0.1 .* randn(9), V = 0.1 .* randn(9, 2), executor = CPU())
     ComradeBase.shapedcoords(d)
     shaped = @allocated ComradeBase.shapedcoords(d)
     for (m, ncomp) in ((GaussTest(), 1), (PolTest(1.5), 4))

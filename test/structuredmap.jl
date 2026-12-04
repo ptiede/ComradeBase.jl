@@ -1,4 +1,4 @@
-using ComradeBase: StructuredDomain, Node, coordspans, allocate_vismap, allocate_imgmap,
+using ComradeBase: StructuredDomain, Rec, coordspans, allocate_vismap, allocate_imgmap,
     IsPolarized, NotPolarized
 
 @testset "IntensityMap over StructuredDomain" begin
@@ -6,7 +6,7 @@ using ComradeBase: StructuredDomain, Node, coordspans, allocate_vismap, allocate
     ti = [0.0, 1.0, 2.0]
     fr = [230.0e9, 345.0e9]
 
-    @testset "(Node,)" begin
+    @testset "(Rec,)" begin
         d = StructuredDomain((U = randn(npt), V = randn(npt)); header = ComradeBase.NoHeader())
         data = randn(npt)
         img = IntensityMap(data, d)
@@ -43,31 +43,31 @@ using ComradeBase: StructuredDomain, Node, coordspans, allocate_vismap, allocate
         @test c isa IntensityMap && c == img && baseimage(c) !== data
 
         @test img[3] == data[3]
-        @test img[Node(3)] == data[3]
+        @test img[Rec(3)] == data[3]
         sub = img[2:4]
         @test sub isa IntensityMap
         @test baseimage(sub) == data[2:4]
         @test axisdims(sub).U == d.U[2:4]
-        @test parent(dims(sub, Node)) == 2:4
+        @test parent(dims(sub, Rec)) == 2:4
         v = view(img, [1, 5])
         @test v isa IntensityMap
         @test parent(v) isa SubArray
         @test baseimage(v) == data[[1, 5]]
         @test axisdims(v).V == d.V[[1, 5]]
-        sel = img[Node = DD.At([2, 6])]
+        sel = img[Rec = DD.At([2, 6])]
         @test baseimage(sel) == data[[2, 6]]
         @test axisdims(sel).U == d.U[[2, 6]]
     end
 
-    @testset "(Node, Ti, Fr)" begin
+    @testset "(Rec, Ti, Fr)" begin
         U = randn(npt, nti, nfr)
         V = randn(npt, nti)
         t = rand(npt, nti)
-        d = StructuredDomain((Node(npt), Ti(ti), Fr(fr)); U, V, Ti = t => (:Node, :Ti))
+        d = StructuredDomain((Rec(npt), Ti(ti), Fr(fr)); U, V, Ti = t => (:Rec, :Ti))
         data = randn(npt, nti, nfr)
         img = IntensityMap(data, d)
         @test img isa IntensityMap{Float64, 3}
-        @test keys(named_dims(img)) == (:Node, :Ti, :Fr)
+        @test keys(named_dims(img)) == (:Rec, :Ti, :Fr)
         @test_throws "IntensityMap data has size (7, 3), but the StructuredDomain has size (7, 3, 2)" IntensityMap(randn(npt, nti), d)
 
         b = img .^ 2
@@ -79,9 +79,9 @@ using ComradeBase: StructuredDomain, Node, coordspans, allocate_vismap, allocate
 
         x = img[Fr = DD.At(345.0e9)]
         @test x isa IntensityMap{Float64, 2}
-        @test keys(axisdims(x)) == (:Node, :Ti)
+        @test keys(axisdims(x)) == (:Rec, :Ti)
         @test baseimage(x) == data[:, :, 2]
-        @test coordspans(axisdims(x)) == (U = (:Node, :Ti), V = (:Node, :Ti), Ti = (:Node, :Ti))
+        @test coordspans(axisdims(x)) == (U = (:Rec, :Ti), V = (:Rec, :Ti), Ti = (:Rec, :Ti))
         @test axisdims(x).U ≈ d.U[:, :, 2]
         @test axisdims(x).V == d.V
         @test only(DD.refdims(x)) == Fr([345.0e9])
@@ -95,16 +95,16 @@ using ComradeBase: StructuredDomain, Node, coordspans, allocate_vismap, allocate
 
         z = img[Ti = DD.At(1.0)]
         @test size(z) == (npt, nfr)
-        @test coordspans(axisdims(z)) == (U = (:Node, :Fr), V = (:Node,), Ti = (:Node,))
+        @test coordspans(axisdims(z)) == (U = (:Rec, :Fr), V = (:Rec,), Ti = (:Rec,))
         @test axisdims(z).U ≈ d.U[:, 2, :]
         @test domainpoints(z)[3, 2].Ti == t[3, 2]
 
-        p = img[Node = 2:3, Fr = 1:1]
+        p = img[Rec = 2:3, Fr = 1:1]
         @test size(p) == (2, nti, 1)
         @test axisdims(p).U ≈ d.U[2:3, :, 1:1]
 
-        @inferred img[Node = 2:3]
-        @inferred img[Node = [3, 1]]
+        @inferred img[Rec = 2:3]
+        @inferred img[Rec = [3, 1]]
         @inferred img[Fr = 2]
         @inferred view(img, Ti = 3)
         @inferred domainpoints(d)[2, 3, 1]
@@ -116,44 +116,44 @@ using ComradeBase: StructuredDomain, Node, coordspans, allocate_vismap, allocate
         vw .= 0
         @test all(iszero, data[:, 3, :])
 
-        q = img[Node(2)]
+        q = img[Rec(2)]
         @test q isa DD.DimArray
         @test !(q isa IntensityMap)
         @test dims(q) == (dims(img, Ti), dims(img, Fr))
         @test parent(q) == data[2, :, :]
 
-        @test_throws "cannot take dims (:Node, :Ti, :Fr) with size (7, 1, 2)" sum(img; dims = :Ti)
+        @test_throws "cannot take dims (:Rec, :Ti, :Fr) with size (7, 1, 2)" sum(img; dims = :Ti)
         @test sum(DD.DimArray(img); dims = :Ti) isa DD.DimArray
 
-        for dim in (Node, Ti, Fr)
+        for dim in (Rec, Ti, Fr)
             r = reverse(img; dims = dim)
             @test baseimage(r) == reverse(data; dims = DD.dimnum(img, dim))
             @test domainpoints(r) == reverse(domainpoints(img); dims = DD.dimnum(img, dim))
             @inferred DD.rebuild(img; data = baseimage(r), dims = DD.dims(r))
         end
         @inferred img .* 2
-        @test_throws "cannot take a `Node` lookup that is not a reordering" DD.set(img, Node => (1:npt) .+ npt)
+        @test_throws "cannot take a `Rec` lookup that is not a reordering" DD.set(img, Rec => (1:npt) .+ npt)
     end
 
     @testset "slicing other coordinates" begin
         u = 1.0e6 .* randn(npt)
         fobs = fr' .+ 1.0e6 .* (1:npt)
-        d = StructuredDomain((Node(npt), Fr(1:nfr)); U = randn(npt, nfr), V = randn(npt, nfr), u, Fr = fobs)
+        d = StructuredDomain((Rec(npt), Fr(1:nfr)); U = randn(npt, nfr), V = randn(npt, nfr), u, Fr = fobs)
         x = IntensityMap(randn(npt, nfr), d)[Fr = 2]
-        @test coordspans(axisdims(x)) == (U = (:Node,), V = (:Node,), u = (:Node,), Fr = (:Node,))
+        @test coordspans(axisdims(x)) == (U = (:Rec,), V = (:Rec,), u = (:Rec,), Fr = (:Rec,))
         @test axisdims(x).u == u
         @test axisdims(x).U == d.U[:, 2]
 
-        dw = StructuredDomain((Node(npt), Fr(1:nfr)); U = randn(npt, nfr), V = randn(npt, nfr), w = fr => (:Fr,))
+        dw = StructuredDomain((Rec(npt), Fr(1:nfr)); U = randn(npt, nfr), V = randn(npt, nfr), w = fr => (:Fr,))
         y = IntensityMap(randn(npt, nfr), dw)[Fr = 2]
-        @test coordspans(axisdims(y)) == (U = (:Node,), V = (:Node,), w = ())
+        @test coordspans(axisdims(y)) == (U = (:Rec,), V = (:Rec,), w = ())
         @test axisdims(y).w == fill(fr[2])
     end
 
     @testset "scalar plane slices" begin
-        d = StructuredDomain((Node(npt), Ti(ti), Fr(fr)); U = randn(npt, nti, nfr), V = randn(npt, nti))
+        d = StructuredDomain((Rec(npt), Ti(ti), Fr(fr)); U = randn(npt, nti, nfr), V = randn(npt, nti))
         img = IntensityMap(randn(npt, nti, nfr), d)
-        g = axisdims(img[Node = 1:3, Fr = 2])
+        g = axisdims(img[Rec = 1:3, Fr = 2])
         @test DD.refdims(g) == (Fr([fr[2]]),)
         @test domainpoints(g)[2, 3] == (U = d.U[2, 3, 2], V = d.V[2, 3], Ti = ti[3], Fr = fr[2])
         @test ComradeBase.shapedcoords(g).Fr == fill(fr[2], 1, 1)
@@ -181,16 +181,16 @@ using ComradeBase: StructuredDomain, Node, coordspans, allocate_vismap, allocate
         @test @inferred(eltype(d32)) === Float32
         dmix = StructuredDomain((U = randn(Float32, npt), V = randn(npt)))
         @test @inferred(eltype(dmix)) === Float64
-        dn = StructuredDomain((Node(npt),); W = randn(npt))
+        dn = StructuredDomain((Rec(npt),); W = randn(npt))
         @test_throws "has no `U`" eltype(dn)
-        @test_throws "has no `U`" eltype(StructuredDomain((Node(npt), Fr(fr)); u = randn(npt), v = randn(npt)))
+        @test_throws "has no `U`" eltype(StructuredDomain((Rec(npt), Fr(fr)); u = randn(npt), v = randn(npt)))
         dxy = StructuredDomain((X = randn(Float32, npt), Y = randn(Float32, npt)))
         @test @inferred(eltype(dxy)) === Float32
         @test_throws "needs both `X` and `Y`, but `Y` is missing" eltype(StructuredDomain((X = randn(npt),)))
     end
 
     @testset "create_map and allocate" begin
-        d = StructuredDomain((Node(npt), Ti(ti), Fr(fr)); U = randn(npt, nti, nfr), V = randn(npt, nti, nfr))
+        d = StructuredDomain((Rec(npt), Ti(ti), Fr(fr)); U = randn(npt, nti, nfr), V = randn(npt, nti, nfr))
         data = randn(npt, nti, nfr)
         @test ComradeBase.create_map(data, d) == IntensityMap(data, d)
         @test ComradeBase.create_vismap(data, d) isa IntensityMap
@@ -213,7 +213,7 @@ using ComradeBase: StructuredDomain, Node, coordspans, allocate_vismap, allocate
             ip = ComradeBase._allocate_imgmap(IsPolarized(), m, d)
             @test ip isa StokesMap{Float64, 3}
         end
-        dm = StructuredDomain((Node(npt), Fr(fr)); U = randn(npt), V = randn(npt))
+        dm = StructuredDomain((Rec(npt), Fr(fr)); U = randn(npt), V = randn(npt))
         @test allocate_vismap(BlobTest(2.0), dm) isa IntensityMap{ComplexF64, 2}
         d32 = StructuredDomain((U = randn(Float32, npt), V = randn(Float32, npt)))
         @test allocate_vismap(GaussTest(), d32) isa IntensityMap{ComplexF32, 1}
@@ -226,14 +226,14 @@ end
     n = length(t)
     fr = Fr([230.0e9, 345.0e9])
     u = 1.0e6 .* randn(n)
-    vis = StructuredDomain((Node(n), fr); U = u, V = 1.0e6 .* randn(n), Ti = t, ant = collect(1:n))
+    vis = StructuredDomain((Rec(n), fr); U = u, V = 1.0e6 .* randn(n), Ti = t, ant = collect(1:n))
     lookupof(d) = parent(DD.lookup(first(dims(d))))
 
     @testset "uneven blocks" begin
         b = ComradeBase._blockdomain(vis, (ti,), (2,))
         @test lookupof(b) == [1, 2, 3, 4, 0, 0, 5, 6, 7, 8, 9, 10]
         @test b.valid == (lookupof(b) .!= 0)
-        @test coordspans(b).valid == (:Node,)
+        @test coordspans(b).valid == (:Rec,)
         @test b.U == [u[1:4]; 0.0; 0.0; u[5:10]]
         @test b.Ti[5:6] == [0.45, 0.45]
         @test frameindex(ti, b.Ti) == [1, 1, 1, 2, 1, 1, 3, 3, 3, 3, 3, 4]
@@ -250,24 +250,24 @@ end
     end
 
     @testset "an empty block and an existing valid mask" begin
-        late = StructuredDomain((Node(n), fr); U = u, V = u, Ti = t .+ 2.0 .* (t .< 2), valid = (1:n) .!= 3)
+        late = StructuredDomain((Rec(n), fr); U = u, V = u, Ti = t .+ 2.0 .* (t .< 2), valid = (1:n) .!= 3)
         b = ComradeBase._blockdomain(late, (frames(Ti, 0:6.0),), (3,))
         @test lookupof(b) == [zeros(Int, 10); 1:10; zeros(Int, 10)]
         @test b.valid == [falses(10); (1:n) .!= 3; falses(10)]
         @test b.Ti[[1:10; 21:30]] == [fill(0.5, 10); fill(4.5, 10)]
-        perfr = StructuredDomain((Node(n), fr); U = u, V = u, Ti = t, valid = [true, false] => (:Fr,))
+        perfr = StructuredDomain((Rec(n), fr); U = u, V = u, Ti = t, valid = [true, false] => (:Fr,))
         bf = ComradeBase._blockdomain(perfr, (ti,), (2,))
-        @test coordspans(bf).valid == (:Node, :Fr)
+        @test coordspans(bf).valid == (:Rec, :Fr)
         @test bf.valid == (lookupof(bf) .!= 0) .& [true false]
     end
 
     @testset "points in any order" begin
-        rev = axisdims(IntensityMap(zeros(n, 2), vis)[Node(n:-1:1)])
+        rev = axisdims(IntensityMap(zeros(n, 2), vis)[Rec(n:-1:1)])
         b = ComradeBase._blockdomain(rev, (ti,), (2,))
         @test lookupof(b) == [4, 3, 2, 1, 0, 0, 10, 9, 8, 7, 6, 5]
         @test b.Ti[lookupof(b) .!= 0] == t[[4, 3, 2, 1, 10, 9, 8, 7, 6, 5]]
         x = IntensityMap(randn(n, 2), vis)
-        @test ComradeBase._blockvalues(x[Node(n:-1:1)], b, 0.0) == ComradeBase._blockvalues(x, b, 0.0)
+        @test ComradeBase._blockvalues(x[Rec(n:-1:1)], b, 0.0) == ComradeBase._blockvalues(x, b, 0.0)
         @test ComradeBase._blockvalues(x, b, 0.0)[1, :] == baseimage(x)[4, :]
     end
 
@@ -281,9 +281,9 @@ end
 
     @testset "two split plane dims" begin
         f = [230.0e9, 345.0e9, 230.0e9, 230.0e9, 345.0e9, 345.0e9, 230.0e9, 345.0e9, 230.0e9, 345.0e9]
-        dfr = StructuredDomain((Node(n),); U = randn(n), V = randn(n), Ti = t, Fr = f)
+        dfr = StructuredDomain((Rec(n),); U = randn(n), V = randn(n), Ti = t, Fr = f)
         p = sortperm(collect(zip(cld.(frameindex(ti, t), 2), f)))
-        ds = StructuredDomain((Node(n),); U = randn(n), V = randn(n), Ti = t[p], Fr = f[p])
+        ds = StructuredDomain((Rec(n),); U = randn(n), V = randn(n), Ti = t[p], Fr = f[p])
         b = ComradeBase._blockdomain(ds, (ti, fr), (2, 2))
         @test lookupof(b) == [1, 2, 3, 0, 4, 0, 0, 0, 5, 6, 0, 0, 7, 8, 9, 10]
         @test b.Fr[[4, 6, 11]] == [230.0e9, 345.0e9, 230.0e9]
@@ -298,11 +298,11 @@ end
 
     @testset "errors" begin
         @test_throws "no `Ti` coordinate" ComradeBase._blockdomain(StructuredDomain((; U = u, V = u)), (ti,), (2,))
-        dnf = StructuredDomain((Node(n), fr); U = randn(n, 2), V = randn(n, 2), Ti = repeat(t, 1, 2))
-        @test_throws "coordinate must span only `Node`, got (:Node, :Fr)" ComradeBase._blockdomain(dnf, (ti,), (2,))
+        dnf = StructuredDomain((Rec(n), fr); U = randn(n, 2), V = randn(n, 2), Ti = repeat(t, 1, 2))
+        @test_throws "coordinate must span only `Rec`, got (:Rec, :Fr)" ComradeBase._blockdomain(dnf, (ti,), (2,))
         @test_throws "4 planes, which do not split evenly over its 3 shards" ComradeBase._blockdomain(vis, (ti,), (3,))
         @test_throws "match no plane" ComradeBase._blockdomain(StructuredDomain((; U = u, V = u, Ti = t .+ 10)), (ti,), (2,))
-        @test_throws "`Node` lookup contains 0" ComradeBase._blockdomain(StructuredDomain((Node(0:(n - 1)),); U = u, V = u, Ti = t), (ti,), (2,))
+        @test_throws "`Rec` lookup contains 0" ComradeBase._blockdomain(StructuredDomain((Rec(0:(n - 1)),); U = u, V = u, Ti = t), (ti,), (2,))
     end
 
     @testset "carrying maps over and back" begin
@@ -310,7 +310,7 @@ end
         x = IntensityMap(randn(ComplexF64, n, 2), vis)
         y = IntensityMap(ComradeBase._blockvalues(x, b, 0.0im), b)
         @test baseimage(y)[5:6, :] == zeros(2, 2)
-        back = y[Node(DD.Where(!=(0)))]
+        back = y[Rec(DD.Where(!=(0)))]
         @test baseimage(back) == baseimage(x)
         @test axisdims(back).U == u
         @test axisdims(back).Ti == t
@@ -321,12 +321,12 @@ end
         @test yc isa CoherencyMap
         @test parent(baseimage(yc))[[1:4; 7:12], :, :, :] == parent(baseimage(c))
         @test iszero(parent(baseimage(yc))[5:6, :, :, :])
-        @test parent(baseimage(yc[Node(DD.Where(!=(0)))])) == parent(baseimage(c))
-        @test y[Node(DD.At(5))] == x[Node(5)]
+        @test parent(baseimage(yc[Rec(DD.Where(!=(0)))])) == parent(baseimage(c))
+        @test y[Rec(DD.At(5))] == x[Rec(5)]
 
-        @test y[Node(DD.At(lookupof(vis)))] == y[Node(DD.Where(!=(0)))]
-        @test_throws "must hold each of the domain's `Node` values" ComradeBase._blockvalues(x[Node(1:5)], b, 0.0im)
-        @test_throws "must hold each of the domain's `Node` values" ComradeBase._blockvalues(x[Node([1:9; 9])], b, 0.0im)
+        @test y[Rec(DD.At(lookupof(vis)))] == y[Rec(DD.Where(!=(0)))]
+        @test_throws "must hold each of the domain's `Rec` values" ComradeBase._blockvalues(x[Rec(1:5)], b, 0.0im)
+        @test_throws "must hold each of the domain's `Rec` values" ComradeBase._blockvalues(x[Rec([1:9; 9])], b, 0.0im)
         @test_throws DimensionMismatch ComradeBase._blockvalues(IntensityMap(randn(n), StructuredDomain((; U = u, V = u))), b, 0.0)
     end
 end

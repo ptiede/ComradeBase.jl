@@ -119,7 +119,7 @@ ComradeBase.radialextent(::GaussTestNA{T}) where {T} = 5 * one(T)
     @test baseimage(lca) ≈ zeros(length(g)) atol = 1.0e-12
     @test angle.(bispectrummap(m, g, g, g)) ≈ closure_phasemap(m, g, g, g)
 
-    g2 = ComradeBase.StructuredDomain((ComradeBase.Node(4), Fr([230.0e9, 345.0e9])); U = 0.1 .* randn(4), V = 0.1 .* randn(4, 2))
+    g2 = ComradeBase.StructuredDomain((ComradeBase.Rec(4), Fr([230.0e9, 345.0e9])); U = 0.1 .* randn(4), V = 0.1 .* randn(4, 2))
     cp2 = closure_phasemap(m, g2, g2, g2)
     @test size(cp2) == size(g2)
     @test dims(cp2) == dims(g2)
@@ -225,8 +225,8 @@ end
     @test_throws "closure domains must have the same size" bispectrummap(GaussTest(), short, g, g)
 end
 
-@testset "closure maps over legs with different Node lookups" begin
-    leg(ids; kw...) = StructuredDomain((Node(ids),); U = 0.1 * randn(3), V = 0.1 * randn(3), kw...)
+@testset "closure maps over legs with different Rec lookups" begin
+    leg(ids; kw...) = StructuredDomain((Rec(ids),); U = 0.1 * randn(3), V = 0.1 * randn(3), kw...)
     p1 = leg([1, 2, 3]; executor = ThreadsEx())
     p2, p3, p4 = leg([4, 5, 6]), leg([7, 8, 9]), leg([10, 11, 12])
     for m in (GaussTest(), GaussTestNA())

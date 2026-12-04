@@ -58,15 +58,15 @@ padded by the IFRT runtime.
 ## Movies across devices
 
 A multi-frequency movie is an image stack `(X, Y, Ti, Fr)`. It is sharded along `Ti` and
-`Fr`. The data stay in their natural layout: one `(Node, Fr)` domain whose points carry an
-observation time in a `Ti` coordinate. The points are replicated along `Node`, and the
+`Fr`. The data stay in their natural layout: one `(Rec, Fr)` domain whose points carry an
+observation time in a `Ti` coordinate. The points are replicated along `Rec`, and the
 domain's `Fr` dim is sharded on the same mesh axis as the image's `Fr` dim:
 
 ```julia
 npt = 200
 frs = Fr([86.0e9, 230.0e9])
 d = StructuredDomain(
-    (Node(npt), frs);
+    (Rec(npt), frs);
     U = 1.0e9 .* randn(npt), V = 1.0e9 .* randn(npt), Ti = 4 .* rand(npt),
 )
 sd = todevice(d, ShardLayout(mesh; Fr = :f))
@@ -126,11 +126,11 @@ point, so the per-device cost grows with the number of points.
 
 ## Points on the devices of their frames
 
-Replicating the points along `Node` costs every device the work for every point. A dual
+Replicating the points along `Rec` costs every device the work for every point. A dual
 domain avoids that: when the layout splits an image plane dim, such as `Ti`, that the
 visibility domain matches through a per-point coordinate, `todevice` gives each device the
-points of its own frames. The points of each device become one contiguous range of `Node`,
-in their relative order, padded to the length of the largest range, and `Node` is split over
+points of its own frames. The points of each device become one contiguous range of `Rec`,
+in their relative order, padded to the length of the largest range, and `Rec` is split over
 the mesh axes of `Ti`. Here `dual` pairs `g` with `vis`, for example VLBISkyModels'
 `FourierDualDomain(g, vis, NFFTAlg())`:
 
@@ -139,16 +139,16 @@ using DimensionalData: lookup
 
 ti = frames(Ti, [0.0, 1.0, 2.0, 3.0], [0.9, 1.9, 2.9, 3.9])
 t = [0.1, 0.2, 0.3, 1.5, 2.1, 2.2, 2.3, 2.4, 2.5, 3.5]
-vis = StructuredDomain((Node(10), frs); U = 1.0e9 .* randn(10), V = 1.0e9 .* randn(10), Ti = t)
+vis = StructuredDomain((Rec(10), frs); U = 1.0e9 .* randn(10), V = 1.0e9 .* randn(10), Ti = t)
 g = spatialgrid(fov, fov, nx, nx) ⊗ ti ⊗ frs
 sdual = todevice(dual, ShardLayout(mesh; Ti = :t, Fr = :f))
 sv = visdomain(sdual)
-collect(lookup(dims(sv), Node))  # [1, 2, 3, 4, 0, 0, 5, 6, 7, 8, 9, 10]
+collect(lookup(dims(sv), Rec))  # [1, 2, 3, 4, 0, 0, 5, 6, 7, 8, 9, 10]
 ```
 
 The first device holds frames 1 and 2 with four points, the second frames 3 and 4 with six,
-so the first range is padded with two slots. The `Node` lookup holds each slot's original
-point index and `0` for padding. The blocked domain has a `valid` coordinate spanning `Node`
+so the first range is padded with two slots. The `Rec` lookup holds each slot's original
+point index and `0` for padding. The blocked domain has a `valid` coordinate spanning `Rec`
 (and any dims an existing `valid` spans). Padding slots have `valid = false`, zero baselines, and a time inside the device's
 first frame, so evaluating them is harmless; leave them out when comparing to data. With two split plane dims, for example `Ti` and an `Fr` matched per point,
 the devices are numbered row-major over the plane dims in the image's order. The points
@@ -165,15 +165,15 @@ chi2(m, dual, data, w) = sum(abs2, (baseimage(visibilitymap(m, dual)) .- baseima
 @jit chi2(m, sdual, data, w)
 ```
 
-Since the `Node` lookup holds each slot's original point, DimensionalData selectors find the
-original points: on a map whose arrays are on the host, `x[Node(At(j))]` is point `j`, and
-`x[Node(At(nodes))]` with the original `Node` lookup `nodes` restores the original order.
+Since the `Rec` lookup holds each slot's original point, DimensionalData selectors find the
+original points: on a map whose arrays are on the host, `x[Rec(At(j))]` is point `j`, and
+`x[Rec(At(records))]` with the original `Rec` lookup `records` restores the original order.
 Values computed on the devices go back the same way:
 
 ```julia
 vmodel = Array(baseimage(@jit visibilitymap(m, sdual)))
-nodes = lookup(dims(vis), Node)
-IntensityMap(vmodel[indexin(nodes, lookup(dims(sv), Node)), :], vis)
+records = lookup(dims(vis), Rec)
+IntensityMap(vmodel[indexin(records, lookup(dims(sv), Rec)), :], vis)
 ```
 
 ## Gradients

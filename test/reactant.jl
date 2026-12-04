@@ -110,7 +110,7 @@ end
         fr = [230.0e9, 345.0e9]
         U = randn(Float32, npt, 3, 2)
         V = randn(Float32, npt, 3, 2)
-        d = ComradeBase.StructuredDomain((ComradeBase.Node(npt), Ti(ti), Fr(fr)); U, V)
+        d = ComradeBase.StructuredDomain((ComradeBase.Rec(npt), Ti(ti), Fr(fr)); U, V)
         dr = Reactant.to_rarray(d)
         @test ComradeBase.coords(dr).U isa Reactant.ConcreteRArray{Float32, 3}
         @test dims(dr) === dims(d)
@@ -125,7 +125,7 @@ end
         @test Array(ComradeBase.coords(dout).V) ≈ V
 
         dm = ComradeBase.StructuredDomain(
-            (ComradeBase.Node(npt), Fr(fr)); U = 0.1 .* randn(npt), V = 0.1 .* randn(npt)
+            (ComradeBase.Rec(npt), Fr(fr)); U = 0.1 .* randn(npt), V = 0.1 .* randn(npt)
         )
         sumU(d) = sum(d.U)
         @test @jit(sumU(Reactant.to_rarray(dm))) ≈ sum(dm.U)
@@ -153,10 +153,10 @@ end
             mp = PolTest(1.5)
             mpr = @jit PolTest(ConcreteRNumber(mp.size))
             d2 = ComradeBase.StructuredDomain(
-                (ComradeBase.Node(npt), Fr(fr)); U = 0.1 .* randn(npt), V = 0.1 .* randn(npt)
+                (ComradeBase.Rec(npt), Fr(fr)); U = 0.1 .* randn(npt), V = 0.1 .* randn(npt)
             )
             d3 = ComradeBase.StructuredDomain(
-                (ComradeBase.Node(npt), Ti(ti), Fr(fr)); U = 0.1 .* randn(npt, 3, 2), V = 0.1 .* randn(npt, 3, 2)
+                (ComradeBase.Rec(npt), Ti(ti), Fr(fr)); U = 0.1 .* randn(npt, 3, 2), V = 0.1 .* randn(npt, 3, 2)
             )
             for d in (d2, d3)
                 dr = Reactant.to_rarray(d)
@@ -324,7 +324,7 @@ end
             @test baseimage(stokes(back, :Q)) == baseimage(stokes(img, :Q))
         end
 
-        @testset "Raw sharding of a (Node,) StructuredDomain" begin
+        @testset "Raw sharding of a (Rec,) StructuredDomain" begin
             nvis = 16ndev
             U = 0.2 .* randn(nvis)
             V = 0.2 .* randn(nvis)
@@ -350,7 +350,7 @@ end
         npt = 10
         nf = 2ndev
         frs = Fr(range(200.0e9, 300.0e9; length = nf))
-        dvf = StructuredDomain((Node(npt), frs); U = 0.1 .* randn(npt, nf), V = 0.1 .* randn(npt, nf), Ti = rand(npt))
+        dvf = StructuredDomain((Rec(npt), frs); U = 0.1 .* randn(npt, nf), V = 0.1 .* randn(npt, nf), Ti = rand(npt))
 
         @testset "StructuredDomain along Fr" begin
             sd = todevice(dvf, ShardLayout(mesh; Fr = :d))
@@ -367,14 +367,14 @@ end
             vis = @jit(visibilitymap(m, sd))
             @test Array(baseimage(vis)) ≈ baseimage(visibilitymap(m, dvf))
             @test stored_blocks(baseimage(vis), 2) == split_blocks(nf, ndev)
-            @test_throws "dimension `Ti` is not a dimension of the StructuredDomain; available dimensions are (:Node, :Fr)" todevice(dvf, ShardLayout(mesh; Ti = :d))
-            @test_throws "an array with dims (:Node, :Fr) would be split over the mesh axes (Node = :d, Fr = :d), which use a mesh axis twice" todevice(dvf, ShardLayout(mesh; Node = :d, Fr = :d))
+            @test_throws "dimension `Ti` is not a dimension of the StructuredDomain; available dimensions are (:Rec, :Fr)" todevice(dvf, ShardLayout(mesh; Ti = :d))
+            @test_throws "an array with dims (:Rec, :Fr) would be split over the mesh axes (Rec = :d, Fr = :d), which use a mesh axis twice" todevice(dvf, ShardLayout(mesh; Rec = :d, Fr = :d))
             @test_throws "an array with dims (:X, :Y) would be split over the mesh axes (X = :d, Y = :d), which use a mesh axis twice" todevice(spatialgrid(10.0, 10.0, 8, 8), ShardLayout(mesh; X = :d, Y = :d))
         end
 
-        @testset "StructuredDomain along Node" begin
+        @testset "StructuredDomain along Rec" begin
             dpt = StructuredDomain((; U = 0.2 .* randn(4ndev), V = 0.2 .* randn(4ndev)))
-            sd = todevice(dpt, ShardLayout(mesh; Node = :d))
+            sd = todevice(dpt, ShardLayout(mesh; Rec = :d))
             @test stored_blocks(ComradeBase.coords(sd).U, 1) == split_blocks(4ndev, ndev)
             m = BlobTest(4.0)
             @test Array(baseimage(@jit(visibilitymap(m, sd)))) ≈ baseimage(visibilitymap(m, dpt))
@@ -415,7 +415,7 @@ end
         end
 
         @testset "Collections and dual domains" begin
-            dvf2 = StructuredDomain((Node(npt + 3), frs); U = randn(npt + 3, nf), V = randn(npt + 3, nf))
+            dvf2 = StructuredDomain((Rec(npt + 3), frs); U = randn(npt + 3, nf), V = randn(npt + 3, nf))
             layout = ShardLayout(mesh; Fr = :d)
             st = todevice((dvf, dvf2), layout)
             @test st isa Tuple{<:StructuredDomain, <:StructuredDomain}
@@ -468,13 +468,13 @@ end
             back = tohost(sdata, vis)
             @test axisdims(back) === vis
             @test baseimage(back) == baseimage(data)
-            rdata = reverse(data; dims = Node)
+            rdata = reverse(data; dims = Rec)
             rv = axisdims(rdata)
             srv = visdomain(todevice(DualDomain(g, rv), ShardLayout(mesh; Ti = :d)))
             rback = tohost(todevice(rdata, srv), rv)
             @test axisdims(rback) === rv
             @test baseimage(rback) == baseimage(rdata)
-            @test_throws "its `Node` lookup must hold each of the domain's `Node` values" tohost(sdata, StructuredDomain((; U = randn(n + 1), V = randn(n + 1))))
+            @test_throws "its `Rec` lookup must hold each of the domain's `Rec` values" tohost(sdata, StructuredDomain((; U = randn(n + 1), V = randn(n + 1))))
             pdata = IntensityMap(FieldDimArray{StokesParams}(randn(n, 4)), vis)
             pback = tohost(todevice(pdata, sv; pad = zero(eltype(pdata))), vis)
             @test baseimage(stokes(pback, :U)) == baseimage(stokes(pdata, :U))
@@ -498,14 +498,14 @@ end
             rslots = parent(DD.lookup(first(dims(srv))))
             @test Array(ComradeBase.coords(srv).Ti)[rslots .!= 0] == reverse(t)[filter(!=(0), rslots)]
             @test Array(baseimage(todevice(IntensityMap(reverse(t), rv), srv)))[rslots .!= 0] == reverse(t)[filter(!=(0), rslots)]
-            @test_throws "cannot also split `Node`" todevice(DualDomain(g, vis), ShardLayout(mesh2; Ti = :a, Node = :b))
+            @test_throws "cannot also split `Rec`" todevice(DualDomain(g, vis), ShardLayout(mesh2; Ti = :a, Rec = :b))
             @test_throws "the domain is not sharded" todevice(data, vis)
             @test_throws "the domain is not sharded" todevice(data, Reactant.to_rarray(vis))
 
             sdr = visdomain(todevice(DualDomain(g, Reactant.to_rarray(vis)), ShardLayout(mesh; Ti = :d)))
             @test parent(DD.lookup(first(dims(sdr)))) == slots
             @test Array(ComradeBase.coords(sdr).U) == Array(ComradeBase.coords(sv).U)
-            @test_throws "`Node` lookup contains 0" todevice(DualDomain(g, sv), ShardLayout(mesh; Ti = :d))
+            @test_throws "`Rec` lookup contains 0" todevice(DualDomain(g, sv), ShardLayout(mesh; Ti = :d))
             @test_throws "use a mesh axis twice" todevice(IntensityMap(rand(8, 8), spatialgrid(10.0, 10.0, 8, 8)), ShardLayout(mesh; X = :d, Y = :d))
         end
 
@@ -518,7 +518,7 @@ end
                 fr = Fr([86.0e9, 230.0e9])
                 devblocks(a) = a.sharding.device_to_array_slices
 
-                vis = StructuredDomain((Node(n), fr); U = 0.1 .* randn(n), V = 0.1 .* randn(n), Ti = t)
+                vis = StructuredDomain((Rec(n), fr); U = 0.1 .* randn(n), V = 0.1 .* randn(n), Ti = t)
                 g = spatialgrid(10.0, 10.0, 6, 6) ⊗ ti ⊗ fr
                 layout = ShardLayout(mesh22; Ti = :t, Fr = :f)
                 sv = visdomain(todevice(DualDomain(g, vis), layout))
@@ -530,7 +530,7 @@ end
                     @test ib[4] == db[2]
                 end
                 m = BlobTest(4.0)
-                real = findall(!=(0), DD.lookup(dims(sv), Node))
+                real = findall(!=(0), DD.lookup(dims(sv), Rec))
                 @test Array(baseimage(@jit(visibilitymap(m, sv))))[real, :] ≈ baseimage(visibilitymap(m, vis))
                 @test_throws "use a mesh axis twice" todevice(DualDomain(spatialgrid(10.0, 10.0, 6, 6) ⊗ ti, vis), ShardLayout(mesh22; Ti = :t, Fr = :t))
                 dfr = todevice(IntensityMap(randn(n, 2), vis), todevice(vis, ShardLayout(mesh22; Fr = :f)))

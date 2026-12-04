@@ -9,7 +9,7 @@ A domain says where a model is evaluated. ComradeBase has two kinds:
 - [`RectiGrid`](@ref): a rectilinear image grid with spatial dims `X`, `Y` and optional
   `Ti` (time) and `Fr` (frequency) dims.
 - [`StructuredDomain`](@ref): a set of points, such as the baselines of a VLBI observation,
-  with an index dim `Node` and optional plane dims.
+  with an index dim `Rec` and optional plane dims.
 
 [`intensitymap`](@ref) and [`visibilitymap`](@ref) evaluate a model on a domain and
 return an [`IntensityMap`](@ref), a `DimensionalData.AbstractDimArray` whose dims are those
@@ -66,32 +66,32 @@ size(intensitymap(Gaussian(2.0), gm))
 ## Point domains
 
 A `StructuredDomain` is built from a tuple of dims and keyword coordinate arrays. The first
-dim is always `Node`, the point index; `Node(n)` is shorthand for `Node(Base.OneTo(n))`. A
-domain with only `Node` is a list of points:
+dim is always `Rec`, the point index; `Rec(n)` is shorthand for `Rec(Base.OneTo(n))`. A
+domain with only `Rec` is a list of points:
 
 ```@example domains
 U = 0.1 .* randn(100)
 V = 0.1 .* randn(100)
-d = StructuredDomain((Node(100),); U, V)
+d = StructuredDomain((Rec(100),); U, V)
 vis = visibilitymap(Gaussian(2.0), d)
 size(vis)
 ```
 
-`StructuredDomain((; U, V))` builds the same `(Node,)` domain from a `NamedTuple`.
+`StructuredDomain((; U, V))` builds the same `(Rec,)` domain from a `NamedTuple`.
 
-Plane dims such as `Fr` follow `Node`. Each coordinate array spans a subset of the dims,
+Plane dims such as `Fr` follow `Rec`. Each coordinate array spans a subset of the dims,
 in the order they appear in the domain, and its axes must match those dims. The span is
 inferred from the array's size when only one ordered subset of the dims matches it;
-otherwise it is given as `array => (:Node, :Fr)`.
+otherwise it is given as `array => (:Rec, :Fr)`.
 
 Here each row has a measurement at every frequency. The baselines in wavelengths change with
-frequency, so `U` and `V` span `(Node, Fr)`, while a per-point observation time `Ti` spans
-`Node`:
+frequency, so `U` and `V` span `(Rec, Fr)`, while a per-point observation time `Ti` spans
+`Rec`:
 
 ```@example domains
 npt = 50
 dfr = StructuredDomain(
-    (Node(npt), Fr([230.0e9, 345.0e9]));
+    (Rec(npt), Fr([230.0e9, 345.0e9]));
     U = 1.0e9 .* randn(npt, 2), V = 1.0e9 .* randn(npt, 2), Ti = sort(rand(npt)),
 )
 ComradeBase.coordspans(dfr)
@@ -105,21 +105,21 @@ rotation angles, is passed through to the point `NamedTuple` unchanged.
 first(domainpoints(dfr))
 ```
 
-A map over a `StructuredDomain` is indexed by dim name. Slicing along `Node` or `Fr` slices the
+A map over a `StructuredDomain` is indexed by dim name. Slicing along `Rec` or `Fr` slices the
 coordinates with the values:
 
 ```@example domains
 visfr = visibilitymap(Gaussian(2.0), dfr)
-sub = visfr[Node(1:10), Fr(2)]
+sub = visfr[Rec(1:10), Fr(2)]
 size(sub), size(axisdims(sub).U)
 ```
 
 ### Movies and frame assignment
 
-Points are not grouped by frame. A movie's points stay in one `(Node,)` or `(Node, Fr)`
+Points are not grouped by frame. A movie's points stay in one `(Rec,)` or `(Rec, Fr)`
 domain, and the `Ti` coordinate records each point's observation time. The image side
 of a movie is a grid with a `Ti` dim; the step that computes visibilities from the image
-planes looks up each point's frame from its `Ti` coordinate. A `(Node, Ti, Fr)` domain can
+planes looks up each point's frame from its `Ti` coordinate. A `(Rec, Ti, Fr)` domain can
 be constructed, but nothing requires one.
 
 [`frameindex`](@ref) does that lookup. For a dim with `Intervals` sampling, such as one
@@ -134,12 +134,12 @@ frameindex(scans, [0.2, 2.0, 4.9])
 
 ### Choosing a layout
 
-A dim of the domain after `Node` is worth having only when the same points repeat along it.
+A dim of the domain after `Rec` is worth having only when the same points repeat along it.
 Anything that varies from point to point, such as the baselines present in a scan, goes
-into `Node` with a per-point coordinate.
+into `Rec` with a per-point coordinate.
 
 **Scans with different baselines.** VLBI coverage changes from scan to scan, so all scans
-share one `Node` dim and `Ti` records each point's scan time. Each scan can have any number
+share one `Rec` dim and `Ti` records each point's scan time. Each scan can have any number
 of baselines. Every baseline here is measured in both bands, so `Fr` is a dim:
 
 ```@example domains
@@ -147,7 +147,7 @@ nbl = [10, 3, 6]                       # baselines in each scan
 t = reduce(vcat, fill.([0.1, 1.7, 4.2], nbl))
 n = length(t)
 dscans = StructuredDomain(
-    (Node(n), Fr([227.1e9, 229.1e9]));
+    (Rec(n), Fr([227.1e9, 229.1e9]));
     U = 1.0e9 .* randn(n), V = 1.0e9 .* randn(n), Ti = t,
 )
 frameindex(scans, dscans.Ti)
@@ -182,16 +182,16 @@ frameindex(Fr([230.0e9, 345.0e9]), dch.Fr)
 ```
 
 Doppler-tracked channels have a different frequency on every row. Make `Fr` a channel index
-and give the frequencies as an `Fr` coordinate spanning `(:Node, :Fr)`. Match image planes to these frequencies with bins built by `frames`:
+and give the frequencies as an `Fr` coordinate spanning `(:Rec, :Fr)`. Match image planes to these frequencies with bins built by `frames`:
 
 ```@example domains
 fobs = [230.0e9, 230.5e9]' .+ 1.0e6 .* (1:4)
-ddop = StructuredDomain((Node(4), Fr(1:2)); U = 1.0e9 .* randn(4, 2), V = 1.0e9 .* randn(4, 2), Fr = fobs)
+ddop = StructuredDomain((Rec(4), Fr(1:2)); U = 1.0e9 .* randn(4, 2), V = 1.0e9 .* randn(4, 2), Fr = fobs)
 frameindex(frames(Fr, [229.9e9, 230.25e9, 230.75e9]), ddop.Fr)
 ```
 
-**A time dim on the data.** A `(Node, Ti)` domain needs the same number of points in every
-frame. With uneven scans, `Node` has the length of the largest scan and the `valid`
+**A time dim on the data.** A `(Rec, Ti)` domain needs the same number of points in every
+frame. With uneven scans, `Rec` has the length of the largest scan and the `valid`
 coordinate marks the padding. Evaluation does not read `valid`: padded entries are evaluated
 like any other, so give them finite coordinates, and leave them out when comparing to data.
 This wastes the padded points and is rarely needed:
@@ -200,7 +200,7 @@ This wastes the padded points and is rarely needed:
 nmax = maximum(nbl)
 mask = [i <= nbl[k] for i in 1:nmax, k in eachindex(nbl)]
 dpad = StructuredDomain(
-    (Node(nmax), Ti([0.1, 1.7, 4.2]));
+    (Rec(nmax), Ti([0.1, 1.7, 4.2]));
     U = 0.1 .* randn(nmax, 3) .* mask, V = 0.1 .* randn(nmax, 3) .* mask, valid = mask,
 )
 ComradeBase.coordspans(dpad)
@@ -219,7 +219,7 @@ for Julia threads, a KernelAbstractions backend through the extension, or `React
 under Reactant. The executor is a keyword of the domain constructor:
 
 ```@example domains
-dthreads = StructuredDomain((Node(100),); U, V, executor = ThreadsEx())
+dthreads = StructuredDomain((Rec(100),); U, V, executor = ThreadsEx())
 visibilitymap(Gaussian(2.0), dthreads) ≈ vis
 ```
 

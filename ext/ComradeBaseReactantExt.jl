@@ -114,17 +114,17 @@ function _place(d::AbstractDualDomain, layout::ShardLayout)
 end
 
 # Image plane dims split over devices that the visibility domain matches through a per-point
-# coordinate block its points, and `Node` is split over the mesh axes of those dims.
+# coordinate block its points, and `Rec` is split over the mesh axes of those dims.
 function _blockvisibilities(img, vis::StructuredDomain, layout::ShardLayout)
     pdims = filter(DD.otherdims(dims(img), (DD.X, DD.Y))) do pd
         return _nshards(layout, DD.name(pd)) > 1 && !(DD.name(pd) in keys(vis))
     end
     isempty(pdims) && return _onhost(vis), layout
-    haskey(layout.axes, :Node) && throw(
-        ArgumentError("the layout splits the image's $(map(DD.name, pdims)) planes, which places the visibility points on the devices of their planes; it cannot also split `Node`")
+    haskey(layout.axes, :Rec) && throw(
+        ArgumentError("the layout splits the image's $(map(DD.name, pdims)) planes, which places the visibility points on the devices of their planes; it cannot also split `Rec`")
     )
-    nodeaxes = mapreduce(pd -> _meshaxes(layout.axes[DD.name(pd)]), (a, b) -> (a..., b...), pdims)
-    vislayout = ShardLayout(layout.mesh, merge(layout.axes, (; Node = nodeaxes)))
+    recordaxes = mapreduce(pd -> _meshaxes(layout.axes[DD.name(pd)]), (a, b) -> (a..., b...), pdims)
+    vislayout = ShardLayout(layout.mesh, merge(layout.axes, (; Rec = recordaxes)))
     nblocks = map(pd -> _nshards(layout, DD.name(pd)), pdims)
     return ComradeBase._blockdomain(_onhost(vis), pdims, nblocks), vislayout
 end

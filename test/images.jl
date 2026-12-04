@@ -46,7 +46,7 @@ end
     @test keys(grect) == propertynames(grect)
     test_grid_interface(gustr)
     @test gustr isa ComradeBase.StructuredDomain
-    @test keys(gustr) == (:Node,)
+    @test keys(gustr) == (:Rec,)
     @test propertynames(gustr) == (:X, :Y, :Fr, :Ti)
 
     @test fieldofview(grect) == (X = 20.0 + step(prect.X), Y = 20.0 + step(prect.Y))
@@ -74,7 +74,7 @@ end
         @test IntensityMap(img, gustr2) === img
         @test_throws "not the StructuredDomain given" IntensityMap(img, DD.rebuild(gustr; executor = ThreadsEx()))
 
-        planes = IntensityMap(zeros(128, 2), StructuredDomain((Node(128), Fr([1.0, 2.0])); U = randn(128), V = randn(128)))
+        planes = IntensityMap(zeros(128, 2), StructuredDomain((Rec(128), Fr([1.0, 2.0])); U = randn(128), V = randn(128)))
         a, b = axisdims(planes[Fr = 1]), axisdims(planes[Fr = 2])
         @test a != b
         @test a == DD.rebuild(b; refdims = DD.refdims(a))
@@ -112,7 +112,7 @@ end
     @test_throws "the appended dims repeat a dim: (:Ti, :Ti)" gridproduct(g, ti, Ti([4.0]))
     @test_throws "cannot append the spatial dim X" g ⊗ X(1:3)
     @test_throws "cannot append the spatial dim V" g ⊗ V(1:3)
-    @test_throws "cannot append Node to a grid" g ⊗ Node(1:3)
+    @test_throws "cannot append Rec to a grid" g ⊗ Rec(1:3)
     @test_throws "the right factor of a grid product must be a non-spatial dim" g ⊗ gs
     @test_throws "the number of pixels must be positive, got nx = 0, ny = 5" spatialgrid(10.0, 20.0, 0, 5)
     @test_throws "the number of pixels must be positive, got nx = 4, ny = 0" spatialgrid(10.0, 20.0, 4, 0)
@@ -339,7 +339,7 @@ end
 #     test_rrule(ComradeBase.baseimage, img)
 # end
 
-@testset "IntensityMap over a (Node,) domain" begin
+@testset "IntensityMap over a (Rec,) domain" begin
     pustr = (;
         X = range(-10.0, 10.0; length = 128),
         Y = range(-10.0, 10.0; length = 128),

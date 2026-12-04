@@ -201,7 +201,7 @@ end
 
 # internal method used for trait dispatch for non-analytic visibilities
 function _bispectrummap(::NotAnalytic, m, p1, p2, p3)
-    # Legs can have different `Node` lookups, so combine plain values.
+    # Legs can have different `Rec` lookups, so combine plain values.
     vis1 = baseimage(visibilitymap(m, p1))
     vis2 = baseimage(visibilitymap(m, p2))
     vis3 = baseimage(visibilitymap(m, p3))
