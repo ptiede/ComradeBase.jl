@@ -24,7 +24,7 @@ Adapt.adapt_storage(::DoubleFloats, x::AbstractArray{<:AbstractFloat}) = 2 .* x
 
 function structured_executors()
     exs = Any[
-        Serial(), ThreadsEx(), ThreadsEx(:static), ThreadsEx(:Enzyme), ThreadsEx(:Polyester),
+        Serial(), ThreadsEx(), ThreadsEx(:static), ThreadsEx(:Enzyme),
         DynamicScheduler(), StaticScheduler(), SerialScheduler(), CPU(),
     ]
     VERSION ≥ v"1.11" && push!(exs, ThreadsEx(:greedy))

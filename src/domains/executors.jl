@@ -231,14 +231,14 @@ _pointmap!(img, f, d, executor) = _throw_executor(executor)
     _threads_pointmap!(dest, f, points, ::Val{S})
 
 The loop of [`_pointmap!`](@ref) for `ThreadsEx{S}`. `S` is one of Julia's `Threads.@threads`
-schedulers or `:Enzyme`, `:Polyester` when that package is loaded.
+schedulers or `:Enzyme` when Enzyme is loaded.
 """
 _threads_pointmap!(dest, f, g, ::Val{S}) where {S} = _throw_executor(ThreadsEx(S))
 
 @noinline function _throw_executor(executor)
     throw(
         ArgumentError(
-            "the executor $executor cannot run a loop; use `Serial()`, `ThreadsEx(s)` with `s` one of $schedulers, `ThreadsEx(:Enzyme)` or `ThreadsEx(:Polyester)` with Enzyme or Polyester loaded, or an OhMyThreads scheduler with OhMyThreads loaded"
+            "the executor $executor cannot run a loop; use `Serial()`, `ThreadsEx(s)` with `s` one of $schedulers, `ThreadsEx(:Enzyme)` with Enzyme loaded, or an OhMyThreads scheduler with OhMyThreads loaded"
         )
     )
 end

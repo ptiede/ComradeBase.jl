@@ -18,7 +18,7 @@ end
 
 const loopexecutors = (
     ThreadsEx(), ThreadsEx(:static), DynamicScheduler(), StaticScheduler(), SerialScheduler(),
-    CPU(), ThreadsEx(:Enzyme), ThreadsEx(:Polyester),
+    CPU(), ThreadsEx(:Enzyme),
 )
 
 @testset "executors" begin
@@ -178,7 +178,6 @@ end
     for ex in (Serial(), ThreadsEx(), ThreadsEx(:static), ThreadsEx(:dynamic))
         @test threadsum(ex, 20) == 210
     end
-    @test_throws "@threaded does not handle the executor ThreadsEx{:Polyester}()" threadsum(ThreadsEx(:Polyester), 20)
     @test_throws "@threaded does not handle the executor CPU" threadsum(CPU(), 20)
     @test_throws ArgumentError threadsum(DynamicScheduler(), 20)
 
