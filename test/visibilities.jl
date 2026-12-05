@@ -16,7 +16,7 @@ function ComradeBase.visibility_point(m::GaussTest, p)
     return complex(exp(-2π^2 * (U^2 + V^2)))
 end
 
-ComradeBase.fluxdensity(::GaussTest{T}) where {T} = one(T)
+ComradeBase.fluxdensity(::GaussTest{T}, p::NamedTuple) where {T} = one(T)
 ComradeBase.radialextent(::GaussTest{T}) where {T} = 5 * one(T)
 
 
@@ -40,7 +40,7 @@ function ComradeBase.visibility_point(m::BlobTest, p)
     return complex(exp(-2π^2 * sz^2 * (U^2 + V^2)))
 end
 
-ComradeBase.fluxdensity(::BlobTest{T}) where {T} = one(T)
+ComradeBase.fluxdensity(::BlobTest{T}, p::NamedTuple) where {T} = one(T)
 ComradeBase.radialextent(m::BlobTest{T}) where {T} = 5 * m.size
 
 
@@ -98,7 +98,7 @@ function ComradeBase.visibilitymap_numeric!(vis, m::GaussTestNA)
     return ComradeBase.visibilitymap_analytic!(vis, m)
 end
 
-ComradeBase.fluxdensity(::GaussTestNA{T}) where {T} = one(T)
+ComradeBase.fluxdensity(::GaussTestNA{T}, p::NamedTuple) where {T} = one(T)
 ComradeBase.radialextent(::GaussTestNA{T}) where {T} = 5 * one(T)
 
 @testset "visibilities" begin

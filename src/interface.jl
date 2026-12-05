@@ -14,7 +14,8 @@ methods to satify the interface:
     If not analytic then `imanalytic` should return `NotAnalytic()`.
 - [`radialextent`](@ref): Provides a estimate of the radial extent of the model in the image domain.
    This is used for estimating the size of the image, and for plotting.
-- [`fluxdensity`](@ref): Returns the total flux density of the model.
+- [`fluxdensity`](@ref): `fluxdensity(m, p::NamedTuple)` returns the total flux density of the model
+  at the frequency and time in `p`.
 - [`intensity_point`](@ref): Defines how to compute model intensities pointwise. Note this is
   must be defined if `imanalytic(::Type{YourModel})==IsAnalytic()`.
 - [`visibility_point`](@ref): Defines how to compute model visibilties pointwise. Note this is
