@@ -47,12 +47,12 @@ sp = StructArray{StokesParams{Float64}}((rand(8, 8), rand(8, 8), rand(8, 8), ran
 IntensityMap(sp, g) isa StokesMap
 ```
 
-[`flux`](@ref) sums each Stokes component separately and returns a `StokesParams`, or a
+[`fluxdensity`](@ref) sums each Stokes component separately and returns a `StokesParams`, or a
 map of them when the map has dims besides `X` and `Y`. [`centroid`](@ref) and
 [`second_moment`](@ref) use Stokes I.
 
 ```@example pol
-flux(img)
+fluxdensity(img)
 ```
 
 Base reductions such as `sum` act on the elements. They work on the CPU; on a GPU or under

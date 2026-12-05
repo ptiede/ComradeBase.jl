@@ -9,8 +9,8 @@ slabloss(a) = sum(abs2, stokes(a, :Q)) + sum(stokes(a, :V))
 coherencyroundtrip(img, b) = stokesmap(coherencymap(img, b), b)
 stokesview(P, g) = IntensityMap(FieldDimArray{StokesParams}(P), g)
 dense(img) = parent(baseimage(img))
-fluxQ(img) = flux(img).Q
-fluxQmap(img) = baseimage(flux(img)).Q
+fluxQ(img) = fluxdensity(img).Q
+fluxQmap(img) = baseimage(fluxdensity(img)).Q
 stokesloss(P, g) = slabloss(stokesview(P, g))
 coherencyloss(P, g) = sum(abs2, coherency(coherencymap(stokesview(P, g), CirBasis()), 1, 2))
 
@@ -149,20 +149,20 @@ coherencyloss(P, g) = sum(abs2, coherency(coherencymap(stokesview(P, g), CirBasi
         @test dense(dest) ≈ 3 .* P
     end
 
-    @testset "flux, centroid and second moment" begin
+    @testset "fluxdensity, centroid and second moment" begin
         img = stokesview(copy(P), g)
-        @test @inferred(flux(img)) isa StokesParams{Float64}
-        @test flux(img) ≈ StokesParams(ntuple(k -> sum(P[:, :, k]), 4)...)
-        @test flux(IntensityMap(sa, g)) ≈ sum(sa)
+        @test @inferred(fluxdensity(img)) isa StokesParams{Float64}
+        @test fluxdensity(img) ≈ StokesParams(ntuple(k -> sum(P[:, :, k]), 4)...)
+        @test fluxdensity(IntensityMap(sa, g)) ≈ sum(sa)
         c = coherencymap(img, CirBasis())
-        @test @inferred(flux(c)) isa SMatrix{2, 2, ComplexF64}
-        @test flux(c) ≈ sum(c[I] for I in CartesianIndices(c))
+        @test @inferred(fluxdensity(c)) isa SMatrix{2, 2, ComplexF64}
+        @test fluxdensity(c) ≈ sum(c[I] for I in CartesianIndices(c))
         @test centroid(img) == centroid(stokes(img, :I))
         @test second_moment(img) == second_moment(stokes(img, :I))
         g4 = spatialgrid(10.0, 12.0, 6, 5) ⊗ Ti([0.0, 1.0]) ⊗ Fr([230.0e9, 345.0e9, 690.0e9])
         P4 = rand(6, 5, 2, 3, 4)
         img4 = stokesview(P4, g4)
-        f4 = flux(img4)
+        f4 = fluxdensity(img4)
         @test f4 isa StokesMap{Float64, 4}
         @test baseimage(f4) isa FieldDimArray
         @test size(f4) == (1, 1, 2, 3)
@@ -409,12 +409,12 @@ end
     @test dims(r) == dims(img)
     @test Array(dense(r)) ≈ 2 .* dense(img)
     @test Float64(@jit slabloss(rimg)) ≈ slabloss(img)
-    @test Float64(@jit fluxQ(rimg)) ≈ flux(img).Q
+    @test Float64(@jit fluxQ(rimg)) ≈ fluxdensity(img).Q
     g4 = spatialgrid(10.0, 12.0, 8, 6) ⊗ Fr([230.0e9, 345.0e9])
     img4 = stokesview(rand(8, 6, 2, 4), g4)
-    @test vec(Array(@jit fluxQmap(Reactant.to_rarray(img4)))) ≈ vec(baseimage(flux(img4)).Q)
+    @test vec(Array(@jit fluxQmap(Reactant.to_rarray(img4)))) ≈ vec(baseimage(fluxdensity(img4)).Q)
     cimg = coherencymap(img, CirBasis())
-    @test map(ComplexF64, @jit(flux(Reactant.to_rarray(cimg)))) ≈ flux(cimg)
+    @test map(ComplexF64, @jit(fluxdensity(Reactant.to_rarray(cimg)))) ≈ fluxdensity(cimg)
     test_clean_hlo(repr(@code_hlo times2(rimg)))
 
     sa = StructArray{StokesParams{Float64}}((rand(8, 6), rand(8, 6), rand(8, 6), rand(8, 6)))

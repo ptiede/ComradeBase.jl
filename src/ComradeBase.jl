@@ -19,7 +19,7 @@ export visibility,
     intensitymap, intensitymap!,
     visibilitymap, visibilitymap!,
     StokesParams, CoherencyMatrix, CirBasis, LinBasis,
-    flux, fieldofview, spatialgrid, pixelsizes, IntensityMap,
+    fluxdensity, fieldofview, spatialgrid, pixelsizes, IntensityMap,
     named_dims
 
 

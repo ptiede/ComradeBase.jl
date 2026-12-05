@@ -16,7 +16,7 @@ function ComradeBase.visibility_point(m::GaussTest, p)
     return complex(exp(-2π^2 * (U^2 + V^2)))
 end
 
-ComradeBase.flux(::GaussTest{T}) where {T} = one(T)
+ComradeBase.fluxdensity(::GaussTest{T}) where {T} = one(T)
 ComradeBase.radialextent(::GaussTest{T}) where {T} = 5 * one(T)
 
 
@@ -40,7 +40,7 @@ function ComradeBase.visibility_point(m::BlobTest, p)
     return complex(exp(-2π^2 * sz^2 * (U^2 + V^2)))
 end
 
-ComradeBase.flux(::BlobTest{T}) where {T} = one(T)
+ComradeBase.fluxdensity(::BlobTest{T}) where {T} = one(T)
 ComradeBase.radialextent(m::BlobTest{T}) where {T} = 5 * m.size
 
 
@@ -98,7 +98,7 @@ function ComradeBase.visibilitymap_numeric!(vis, m::GaussTestNA)
     return ComradeBase.visibilitymap_analytic!(vis, m)
 end
 
-ComradeBase.flux(::GaussTestNA{T}) where {T} = one(T)
+ComradeBase.fluxdensity(::GaussTestNA{T}) where {T} = one(T)
 ComradeBase.radialextent(::GaussTestNA{T}) where {T} = 5 * one(T)
 
 @testset "visibilities" begin
@@ -164,7 +164,7 @@ end
     m = GaussTest()
     img = intensitymap(m, gim)
     @test centroid(img) ≈ centroid(m, gim)
-    @test flux(img) ≈ flux(m, gim)
+    @test fluxdensity(img) ≈ fluxdensity(m, gim)
     @test second_moment(img) ≈ second_moment(m, gim)
 
     display(img)

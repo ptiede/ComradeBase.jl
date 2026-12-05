@@ -217,7 +217,7 @@ end
             @test second_moment(imgp; center = false)[1, 1, k] ≈ second_moment(plane; center = false)
         end
         @test size(c) == size(m) == (1, 1, 3)
-        @test dims(c) == dims(m) == dims(flux(imgp))
+        @test dims(c) == dims(m) == dims(fluxdensity(imgp))
         @test eltype(c) == SVector{2, Float64}
         @test centroid(IntensityMap(imp[:, :, 1, 1], spatialdims(gp))) isa SVector{2, Float64}
         @test eltype(m) == SMatrix{2, 2, Float64, 4}
@@ -282,7 +282,7 @@ end
         @test img1 * 2 ≈ img2[:, :, 1, 1] * 2
         @test img1 .* imgI[:, :, 1, 1] ≈ img2[:, :, 1, 1] .* imgI[:, :, 1, 1]
 
-        @test flux(img1) ≈ flux(img2)[1, 1, 1, 1]
+        @test fluxdensity(img1) ≈ fluxdensity(img2)[1, 1, 1, 1]
         @test centroid(img1) == centroid(stokes(img1, :I))
         @test second_moment(img1) == second_moment(stokes(img1, :I))
 

@@ -18,7 +18,7 @@ a few changes to support the Comrade API.
 
   1. The dimensions are given by a domain: an `AbstractRectiGrid` (usually [`RectiGrid`](@ref))
      for images on rectilinear grids, or a [`StructuredDomain`](@ref) for values at points
-     such as visibilities. Operations that need pixels (`pixelsizes`, `fieldofview`, `flux`,
+     such as visibilities. Operations that need pixels (`pixelsizes`, `fieldofview`, `fluxdensity`,
      `centroid`, `second_moment`, `phasecenter`) are defined only for rectilinear grids.
   2. There are two ways to access the dimensions of the array. `dims(img)` will
      return the usual `DimArray` dimensions, i.e. a `Tuple{DimensionalData.Dim, ...}`.
@@ -74,7 +74,7 @@ const StructuredMap{T, N} = IntensityMap{T, N, <:Tuple, <:StructuredDomain}
 
 An `N`-dimensional `IntensityMap` whose elements are `StokesParams{T}`. The data can be any
 array of `StokesParams`; ComradeBase allocates a `FieldDimArray` over dense storage of size
-`(size(domain)..., 4)` holding Stokes I, Q, U, V along its last dim. [`flux`](@ref) sums the
+`(size(domain)..., 4)` holding Stokes I, Q, U, V along its last dim. [`fluxdensity`](@ref) sums the
 elements and [`stokes`](@ref) selects one component.
 """
 const StokesMap{T, N} = IntensityMap{StokesParams{T}, N}
@@ -321,7 +321,7 @@ end
 """
     PixelFlux(model, area)
 
-Called with a point `p`, returns `intensity_point(model, p) * area`: the flux in a pixel of
+Called with a point `p`, returns `intensity_point(model, p) * area`: the flux density in a pixel of
 that area.
 """
 struct PixelFlux{M, T}

@@ -6,7 +6,7 @@ include("intensitymap.jl")
 include("coherency.jl")
 
 
-export flux, centroid, second_moment, axisdims,
+export fluxdensity, centroid, second_moment, axisdims,
     spatialgrid, pixelsizes, domainpoints, phasecenter
 include("methods.jl")
 include("blocks.jl")

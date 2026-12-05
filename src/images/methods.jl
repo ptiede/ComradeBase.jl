@@ -95,13 +95,13 @@ end
 pixelsizes(img::RectiMap) = pixelsizes(axisdims(img))
 
 """
-    flux(im::IntensityMap)
+    fluxdensity(im::IntensityMap)
 
-Computes the flux of a intensity map: the sum over `X` and `Y`, a map over the other dims if
-there are any.
+Computes the flux density of an intensity map: the sum over `X` and `Y`, a map over the other
+dims if there are any.
 """
-flux(im::RectiMap) = sum(im; dims = (:X, :Y))
-flux(im::SpatialIntensityMap) = sum(im)
+fluxdensity(im::RectiMap) = sum(im; dims = (:X, :Y))
+fluxdensity(im::SpatialIntensityMap) = sum(im)
 
 """
     centroid(im::IntensityMap)
@@ -110,7 +110,7 @@ Computes the image centroid aka the center of light of the image. Positions are 
 [`domainpoints`](@ref), so a grid with a position angle gives the centroid in the rotated frame.
 
 A map on an `X`×`Y` grid gives an `SVector` `[x, y]`. A map with more dims, such as `Fr`,
-gives a map of such vectors over them, with `X` and `Y` of length 1 as in [`flux`](@ref).
+gives a map of such vectors over them, with `X` and `Y` of length 1 as in [`fluxdensity`](@ref).
 
 For polarized maps we return the centroid for Stokes I only.
 """
@@ -128,7 +128,7 @@ second moment, which is specified by the `center` argument. Like [`centroid`](@r
 the grid's [`domainpoints`](@ref), so a grid with a position angle gives the rotated frame.
 
 A map with more dims than `X` and `Y` gives a map of the 2×2 tensors over them, with `X`
-and `Y` of length 1 as in [`flux`](@ref).
+and `Y` of length 1 as in [`fluxdensity`](@ref).
 
 For polarized maps we return the second moment for Stokes I only.
 """
@@ -144,7 +144,7 @@ uncentered(c, M) = M
 # `f(c, M)` of the centroid `c` and the second moment `M` about the origin of each `X`×`Y`
 # plane of `im`, in the frame of the grid's `domainpoints`, from one pass over the image: the
 # one result of type `E` for an `X`×`Y` map, else a map of them over the other dims, with `X`
-# and `Y` of length 1 as in `flux`.
+# and `Y` of length 1 as in `fluxdensity`.
 function eachplane(f::F, ::Type{E}, im::RectiMap) where {F, E}
     g = axisdims(im)
     # A traced loop cannot carry a range: Reactant traces its integer fields.

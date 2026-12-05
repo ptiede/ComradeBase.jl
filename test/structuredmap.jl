@@ -170,7 +170,7 @@ using ComradeBase: StructuredDomain, Rec, coordspans, allocate_vismap, allocate_
         img = IntensityMap(rand(npt), StructuredDomain((U = randn(npt), V = randn(npt))))
         @test_throws MethodError pixelsizes(img)
         @test_throws MethodError fieldofview(img)
-        @test_throws MethodError flux(img)
+        @test_throws MethodError fluxdensity(img)
         @test_throws MethodError centroid(img)
         @test_throws MethodError second_moment(img)
         @test_throws MethodError phasecenter(img)
