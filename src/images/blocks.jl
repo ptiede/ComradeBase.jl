@@ -1,25 +1,15 @@
 """
     _blockdomain(vis::StructuredDomain, pdims::Tuple, nblocks::Tuple)
+    _blockdomain(vis::StructuredDomain, nblocks::Integer)
 
-Returns `vis` laid out for image planes split into blocks: plane dim `pdims[k]` into
-`nblocks[k]` blocks of consecutive planes. Each point belongs to the block of the planes its
-coordinate named like `pdims[k]` falls in. Blocks are numbered row-major over `pdims`, and
-the points of block `b` fill the `b`-th of `prod(nblocks)` equal ranges of `Rec`, in their
-order in `vis`, with padding slots at the end of each range. The `Rec` lookup holds each
-slot's original `Rec` value, `0` for padding. The `valid` coordinate spans `Rec` and is
-`false` in padding slots, which also have zero baselines and a block coordinate inside the
-block's first plane.
+Return the host domain `vis` grouped into blocks as described in [`todevice`](@ref): by
+image plane, plane dim `pdims[k]` split into `nblocks[k]` runs of planes with blocks numbered
+row-major, or into `nblocks` blocks of whole time stamps.
 """
 function _blockdomain(vis::StructuredDomain, pdims::Tuple, nblocks::Tuple)
-    records = parent(DD.lookup(first(dims(vis))))
-    any(iszero, records) && throw(
-        ArgumentError("the visibility domain's `Rec` lookup contains 0, which marks padding slots; blocking needs a domain whose points are all real")
-    )
-    vis = _recordvalid(vis)
     cs = coords(vis)
-    Base.require_one_based_indexing(records, values(cs)..., map(DD.lookup, pdims)...)
     sp = coordspans(vis)
-    names = map(DD.name, pdims)
+    Base.require_one_based_indexing(map(DD.lookup, pdims)...)
     perblock = map(pdims, nblocks) do pd, n
         k = DD.name(pd)
         haskey(cs, k) || throw(
@@ -33,32 +23,51 @@ function _blockdomain(vis::StructuredDomain, pdims::Tuple, nblocks::Tuple)
         )
         length(pd) ÷ n
     end
-    planeblocks = map((pd, q) -> cld.(frameindex(pd, cs[DD.name(pd)]), q), pdims, perblock)
-    L = LinearIndices(reverse(nblocks))
-    block = map(j -> L[reverse(map(b -> b[j], planeblocks))...], eachindex(first(planeblocks)))
+    # Row-major over `pdims`: `Rec` is split over their mesh axes in this order, the first slowest.
+    C = CartesianIndices(reverse(nblocks))
+    L = LinearIndices(C)
+    planeblock = map((pd, q) -> cld.(frameindex(pd, cs[DD.name(pd)]), q), pdims, perblock)
+    block = map(j -> L[reverse(map(b -> b[j], planeblock))...], eachindex(first(planeblock)))
+    inside = map(_insideplanes, pdims)
+    padding = map(vec(C)) do I
+        firstplanes = map((v, q, i) -> v[(i - 1) * q + 1], inside, perblock, reverse(Tuple(I)))
+        return NamedTuple{map(DD.name, pdims)}(firstplanes)
+    end
+    return _layoutblocks(vis, block, padding)
+end
+
+function _blockdomain(vis::StructuredDomain, nblocks::Integer)
+    cs = coords(vis)
+    haskey(cs, :Ti) && coordspans(vis).Ti != (:Rec,) && throw(
+        ArgumentError("`Rec` is split over devices with each time stamp on one device, so the visibility domain's `Ti` coordinate must span only `Rec`, got $(coordspans(vis).Ti)")
+    )
+    stamps = haskey(cs, :Ti) ? cs.Ti : Base.OneTo(first(size(vis)))
+    sorted = sort(stamps)
+    N = length(sorted)
+    # A stamp goes to the block its middle point falls in when the sorted points are split evenly.
+    block = map(t -> (nblocks * (searchsortedfirst(sorted, t) - 1 + searchsortedlast(sorted, t))) ÷ (2N) + 1, stamps)
+    return _layoutblocks(vis, block, fill((;), nblocks))
+end
+
+# `vis` with point `j` in block `block[j]`; the padding of block `b` takes the coordinates `padding[b]`.
+function _layoutblocks(vis::StructuredDomain, block, padding)
+    records = parent(DD.lookup(first(dims(vis))))
+    any(iszero, records) && throw(
+        ArgumentError("the visibility domain's `Rec` lookup contains 0, which marks padding slots; blocking needs a domain whose points are all real")
+    )
+    allunique(records) || throw(ArgumentError("the visibility domain's `Rec` lookup repeats values; blocking needs one `Rec` value per point"))
+    vis = _recordvalid(vis)
+    cs = coords(vis)
+    sp = coordspans(vis)
+    Base.require_one_based_indexing(records, block, values(cs)...)
     order = sortperm(block)
-
-    counts = zeros(Int, length(L))
-    for b in block
-        counts[b] += 1
-    end
-    Mb = maximum(counts)
-    slots = zeros(Int, Mb * length(L))
-    k = firstindex(order)
-    for b in eachindex(counts), i in 1:counts[b]
-        slots[(b - 1) * Mb + i] = order[k]
-        k += 1
-    end
-    pads = findall(==(0), slots)
-    src = copy(slots)
-    prev = first(order)
-    for s in eachindex(src)
-        src[s] == 0 ? (src[s] = prev) : (prev = src[s])
-    end
-    blockindex = CartesianIndices(reverse(nblocks))
-    # The offset of the first plane of the block holding slot `s`, along plane dim `q`.
-    firstplane(s, q) = (reverse(Tuple(blockindex[cld(s, Mb)]))[q] - 1) * perblock[q]
-
+    sortedblocks = block[order]
+    members = map(b -> view(order, searchsorted(sortedblocks, b)), eachindex(padding))
+    Mb = maximum(length, members)
+    filled = vec([i <= length(m) for i in 1:Mb, m in members])
+    # Padding rereads its block's last point.
+    src = vec([isempty(m) ? 1 : m[min(i, end)] for i in 1:Mb, m in members])
+    pads = findall(!, filled)
     newcs = map(keys(cs), values(cs), values(sp)) do k, c, span
         p = findfirst(==(:Rec), span)
         p === nothing && return c
@@ -67,25 +76,22 @@ function _blockdomain(vis::StructuredDomain, pdims::Tuple, nblocks::Tuple)
             fill!(selectdim(a, p, pads), zero(eltype(a)))
         elseif k === :valid
             fill!(selectdim(a, p, pads), false)
-        elseif k in names
-            q = findfirst(==(k), names)
-            l = DD.lookup(DD.format(pdims[q]))
-            inside = _insideplanes(DD.Lookups.sampling(l), l)
+        elseif haskey(first(padding), k)
             for s in pads
-                a[s] = inside[firstplane(s, q) + 1]
+                a[s] = padding[cld(s, Mb)][k]
             end
         end
         return a
     end
-    recorddim = Rec([s == 0 ? zero(eltype(records)) : records[s] for s in slots])
-    newdims = (recorddim, Base.tail(dims(vis))...)
+    recorddim = Rec(ifelse.(filled, records[src], zero(eltype(records))))
     spanned = map(Pair, NamedTuple{keys(cs)}(newcs), sp)
-    blocked = StructuredDomain(newdims; executor = executor(vis), header = header(vis), spanned...)
+    blocked = StructuredDomain((recorddim, Base.tail(dims(vis))...); executor = executor(vis), header = header(vis), spanned...)
     return rebuild(blocked; refdims = refdims(vis))
 end
 
-# For each plane of `l`, a coordinate inside it and no other: the midpoint of its interval,
-# or its value.
+# For each plane of the dim `pd`, a coordinate inside it and no other: the midpoint of its
+# interval, or its value.
+_insideplanes(pd) = _insideplanes(DD.Lookups.sampling(DD.lookup(DD.format(pd))), DD.lookup(DD.format(pd)))
 _insideplanes(::DD.Lookups.Intervals, l) = map(b -> sum(b) / 2, DD.Lookups.intervalbounds(l))
 _insideplanes(::Any, l) = collect(l)
 

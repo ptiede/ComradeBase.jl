@@ -380,6 +380,38 @@ end
             @test Array(baseimage(@jit(visibilitymap(m, sd)))) ≈ baseimage(visibilitymap(m, dpt))
         end
 
+        @testset "StructuredDomain along Rec keeps time stamps together" begin
+            ts = repeat(collect(1.0:(2ndev)); inner = 3)
+            ts[4:6] .= 1.0
+            np = length(ts)
+            dts = StructuredDomain((; U = 0.2 .* randn(np), V = 0.2 .* randn(np), Ti = ts))
+            layout = ShardLayout(mesh; Rec = :d)
+            sd = todevice(dts, layout)
+            rec = parent(DD.lookup(first(dims(sd))))
+            @test rec == parent(DD.lookup(first(dims(ComradeBase._blockdomain(dts, ndev)))))
+            per = length(rec) ÷ ndev
+            blocks = [filter(!=(0), rec[((k - 1) * per + 1):(k * per)]) for k in 1:ndev]
+            @test sort(reduce(vcat, blocks)) == 1:np
+            @test all(t -> count(b -> t in ts[b], blocks) == 1, unique(ts))
+            @test stored_blocks(ComradeBase.coords(sd).U, 1) == split_blocks(length(rec), ndev)
+            m = BlobTest(4.0)
+            vis = visibilitymap(m, dts)
+            svis = todevice(vis, layout)
+            @test parent(DD.lookup(first(dims(svis)))) == rec
+            @test Array(baseimage(svis)) == ComradeBase._blockvalues(vis, ComradeBase._blockdomain(dts, ndev), 0.0im)
+            @test Array(baseimage(@jit(visibilitymap(m, sd)))) ≈ Array(baseimage(svis))
+            dual = todevice(DualDomain(spatialgrid(10.0, 10.0, 4, 4), dts), layout)
+            @test parent(DD.lookup(first(dims(ComradeBase.visdomain(dual))))) == rec
+            @test_throws "already placed on a different mesh or with a different `Rec` split" todevice(sd, ShardLayout(mesh2; Rec = :a))
+            @test_throws "already placed on a different mesh or with a different `Rec` split" todevice(todevice(dvf, ShardLayout(mesh; Fr = :d)), ShardLayout(mesh; Rec = :d))
+            padded = StructuredDomain((; U = randn(7), V = randn(7), Ti = [1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 3.0]))
+            ondevice = IntensityMap(Reactant.to_rarray(randn(7)), padded)
+            @test_throws "the map's values are on a device but its domain is on the host" todevice(ondevice, layout)
+            again = ShardLayout(Reactant.Sharding.Mesh(reshape(Reactant.devices(), ndev), (:d,)); Rec = (:d,))
+            @test parent(DD.lookup(first(dims(todevice(sd, again))))) == rec
+            @test Array(baseimage(todevice(svis, again))) == Array(baseimage(svis))
+        end
+
         @testset "IntensityMap over a StructuredDomain" begin
             vis = visibilitymap(BlobTest(4.0), dvf)
             svis = todevice(vis, ShardLayout(mesh; Fr = :d))

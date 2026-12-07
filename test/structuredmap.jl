@@ -296,6 +296,34 @@ end
         @test bu.U[real] == dfr.U[lookupof(bu)[real]]
     end
 
+    @testset "time stamps kept together along Rec" begin
+        ts = [0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 2.0, 3.0, 3.0]
+        d = StructuredDomain((Rec(n), fr); U = u, V = u, Ti = ts)
+        @test lookupof(ComradeBase._blockdomain(d, 2)) == 1:10
+        b = ComradeBase._blockdomain(d, 3)
+        @test lookupof(b) == [1, 2, 3, 0, 0, 4, 5, 6, 7, 8, 9, 10, 0, 0, 0]
+        @test b.valid == (lookupof(b) .!= 0)
+        @test b.U[[4, 5, 13, 14, 15]] == zeros(5)
+        @test b.Ti == [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+        @test dims(b)[2] == fr
+        rev = axisdims(IntensityMap(zeros(n, 2), d)[Rec(n:-1:1)])
+        @test lookupof(ComradeBase._blockdomain(rev, 2)) == [5, 4, 3, 2, 1, 10, 9, 8, 7, 6]
+        @test lookupof(ComradeBase._blockdomain(StructuredDomain((; U = u, V = u)), 4)) == [1, 2, 0, 3, 4, 5, 6, 7, 0, 8, 9, 10]
+        dnf = StructuredDomain((Rec(n), fr); U = randn(n, 2), V = randn(n, 2), Ti = repeat(ts, 1, 2))
+        @test_throws "`Ti` coordinate must span only `Rec`, got (:Rec, :Fr)" ComradeBase._blockdomain(dnf, 2)
+        @test_throws "`Rec` lookup contains 0" ComradeBase._blockdomain(b, 2)
+        @test_throws "`Rec` lookup repeats values" ComradeBase._blockdomain(StructuredDomain((Rec([1, 1, 2]),); U = u[1:3], V = u[1:3], Ti = ts[1:3]), 2)
+    end
+
+    @testset "fewer stamps than blocks" begin
+        one = StructuredDomain((; U = u[1:6], V = u[1:6], Ti = fill(1.0, 6)))
+        b = ComradeBase._blockdomain(one, 3)
+        @test lookupof(b) == [zeros(Int, 6); 1:6; zeros(Int, 6)]
+        @test b.valid == (lookupof(b) .!= 0)
+        @test b.U == [zeros(6); u[1:6]; zeros(6)]
+        @test b.Ti == fill(1.0, 18)
+    end
+
     @testset "errors" begin
         @test_throws "no `Ti` coordinate" ComradeBase._blockdomain(StructuredDomain((; U = u, V = u)), (ti,), (2,))
         dnf = StructuredDomain((Rec(n), fr); U = randn(n, 2), V = randn(n, 2), Ti = repeat(t, 1, 2))

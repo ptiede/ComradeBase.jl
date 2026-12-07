@@ -88,14 +88,21 @@ a dual domain); for a collection, of every element.
   `imgdomain` and `visdomain`. Dual domains that hold more device data add a method to
   `ComradeBase._placederived`.
 
-When the layout splits an image plane dim, such as `Ti`, that the visibility domain matches
-through a per-point coordinate rather than a dim, the visibility domain is blocked: the
-points of each device's planes (see [`frameindex`](@ref)) become one contiguous range of
-`Rec`, padded to the length of the largest range, and `Rec` is split over the mesh axes
-of those plane dims, in the image's dim order; the visibility domain's executor records
-this layout. Each device's points keep their relative order. The `Rec` lookup holds each
-slot's original `Rec` value and `0` for padding; padding slots have zero baselines,
-`valid = false`, and a plane coordinate inside the device's first plane.
+When the layout splits `Rec`, or an image plane dim such as `Ti` that the visibility domain
+matches through a per-point coordinate rather than a dim, the points of a `StructuredDomain`
+(alone, under an `IntensityMap`, or in a dual domain) are grouped into one block per device:
+
+- a `Rec` split groups whole time stamps (equal `Ti`; without `Ti`, consecutive points), with
+  block sizes equal to within one stamp;
+- a plane split groups the points of each device's planes (see [`frameindex`](@ref)), and
+  `Rec` is split over the plane dims' mesh axes in the image's dim order.
+
+Each block is a contiguous range of `Rec`, padded to the longest block, and keeps its points'
+order; the visibility domain's executor records the layout. The `Rec` lookup holds each slot's
+original `Rec` value and `0` for padding. Padding slots have zero baselines and
+`valid = false`, copy their block's last point otherwise, and for a plane split lie in the
+device's first plane. A domain already placed with the same mesh and `Rec` split keeps its
+points, even if the requested split would group them differently.
 
 The second form places `x`, an `IntensityMap` or other `AbstractDimArray` over the dims of
 `d` before sharding, the way `d` is laid out: padding slots, filled with `pad`, are inserted

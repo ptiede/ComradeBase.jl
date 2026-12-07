@@ -88,17 +88,45 @@ function _sharding(dnames, layout::ShardLayout)
 end
 
 function _place(img::IntensityMap, layout::ShardLayout)
-    vals = Reactant.to_rarray(baseimage(img); sharding = _sharding(_dimnames(img), layout))
-    return IntensityMap(vals, _place(axisdims(img), layout), DD.refdims(img), DD.name(img))
+    d = _layoutpoints(axisdims(img), layout)
+    vals = Reactant.to_rarray(_layoutvalues(img, d); sharding = _sharding(_dimnames(img), layout))
+    return IntensityMap(vals, _placepoints(d, layout), DD.refdims(img), DD.name(img))
+end
+
+_place(d::Union{AbstractRectiGrid, StructuredDomain}, layout::ShardLayout) = _placepoints(_layoutpoints(d, layout), layout)
+
+# The host domain to place: a `Rec` split keeps each time stamp on one device, and a domain
+# already placed with the same `Rec` split keeps its points.
+_layoutpoints(g::AbstractRectiGrid, ::ShardLayout) = g
+function _layoutpoints(d::StructuredDomain, layout::ShardLayout)
+    haskey(layout.axes, :Rec) || return d
+    ex = ComradeBase.executor(d)
+    ex isa ReactantEx{<:ShardLayout} || return ComradeBase._blockdomain(_onhost(d), _nshards(layout, :Rec))
+    placed = ex.layout
+    samemesh = all(f -> getfield(placed.mesh, f) == getfield(layout.mesh, f), fieldnames(typeof(layout.mesh)))
+    samemesh && haskey(placed.axes, :Rec) && _meshaxes(placed.axes.Rec) == _meshaxes(layout.axes.Rec) || throw(
+        ArgumentError("the domain is already placed on a different mesh or with a different `Rec` split, $(placed.axes); place the host domain instead")
+    )
+    return d
+end
+
+# The values of `img` on the points `d`, rearranged when `d` rearranges the points.
+_layoutvalues(img::IntensityMap, ::AbstractRectiGrid) = baseimage(img)
+function _layoutvalues(img::IntensityMap, d::StructuredDomain)
+    parent(DD.lookup(first(dims(axisdims(img))))) == parent(DD.lookup(first(dims(d)))) && return baseimage(img)
+    any(a -> a isa Reactant.AbstractConcreteArray, (baseimage(img), parent(baseimage(img)))) && throw(
+        ArgumentError("the map's values are on a device but its domain is on the host; bring the map to the host first, e.g. with `tohost`")
+    )
+    return ComradeBase._blockvalues(img, d, zero(eltype(img)))
 end
 
 # Maps on a domain span all of its dims, so `_sharding` checks the layout against them.
-function _place(g::AbstractRectiGrid, layout::ShardLayout)
+function _placepoints(g::AbstractRectiGrid, layout::ShardLayout)
     _sharding(_dimnames(g), layout)
     return ComradeBase.rebuild(g; executor = ReactantEx(layout))
 end
 
-function _place(d::StructuredDomain, layout::ShardLayout)
+function _placepoints(d::StructuredDomain, layout::ShardLayout)
     _sharding(_dimnames(d), layout)
     cs = map(ComradeBase.coords(d), ComradeBase.coordspans(d)) do c, span
         Reactant.to_rarray(c; sharding = _sharding(span, layout))
@@ -109,7 +137,7 @@ end
 function _place(d::AbstractDualDomain, layout::ShardLayout)
     vis, vislayout = _blockvisibilities(imgdomain(d), visdomain(d), layout)
     d = @set d.imgdomain = _place(imgdomain(d), layout)
-    d = @set d.visdomain = _place(vis, vislayout)
+    d = @set d.visdomain = _placepoints(vis, vislayout)
     return ComradeBase._placederived(d, vis, layout)
 end
 
@@ -119,7 +147,7 @@ function _blockvisibilities(img, vis::StructuredDomain, layout::ShardLayout)
     pdims = filter(DD.otherdims(dims(img), (DD.X, DD.Y))) do pd
         return _nshards(layout, DD.name(pd)) > 1 && !(DD.name(pd) in keys(vis))
     end
-    isempty(pdims) && return _onhost(vis), layout
+    isempty(pdims) && return _layoutpoints(_onhost(vis), layout), layout
     haskey(layout.axes, :Rec) && throw(
         ArgumentError("the layout splits the image's $(map(DD.name, pdims)) planes, which places the visibility points on the devices of their planes; it cannot also split `Rec`")
     )
