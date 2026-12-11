@@ -110,14 +110,25 @@ function _recordvalid(d::StructuredDomain)
     return rebuild(withvalid; refdims = refdims(d))
 end
 
+# The slot of the `Rec` dim `blocked` that holds each record of the `Rec` dim `host`; 0 in the
+# lookup of `blocked` marks padding.
+function hostslots(blocked, host)
+    at = Dict(r => s for (s, r) in pairs(parent(DD.lookup(blocked))) if !iszero(r))
+    records = parent(DD.lookup(host))
+    all(r -> haskey(at, r), records) || throw(
+        ArgumentError("the `Rec` lookup laid out in blocks must hold each `Rec` value of the host domain; it lacks $(filter(r -> !haskey(at, r), records))")
+    )
+    return map(r -> at[r], records)
+end
+
 # The linear index in values laid out on the points of `d` of each value over the dims `points`
 # of the domain `d` was placed from.
 function _slots(points::Tuple, d::StructuredDomain)
-    blocked = parent(DD.lookup(first(dims(d))))
-    at = Dict(v => s for (s, v) in pairs(blocked) if !iszero(v))
-    records = parent(DD.lookup(first(points)))
+    Base.tail(map(length, points)) == Base.tail(size(d)) || throw(
+        DimensionMismatch("the dims after `Rec` must have equal lengths; got $(map(length, points)) and $(size(d))")
+    )
     L = LinearIndices(size(d))
-    return map(I -> L[at[records[I[1]]], Base.tail(Tuple(I))...], CartesianIndices(map(length, points)))
+    return L[hostslots(first(dims(d)), first(points)), ntuple(_ -> Colon(), ndims(L) - 1)...]
 end
 
 function tohost(x::RectiMap, g::AbstractRectiGrid)
@@ -132,15 +143,9 @@ function tohost(x::StructuredMap, d::StructuredDomain)
     keys(xd) == keys(d) && Base.tail(dims(xd)) == Base.tail(dims(d)) || throw(
         DimensionMismatch("the map's dims $(keys(xd)) must equal the domain's dims $(keys(d)), apart from the `Rec` lookup")
     )
-    at = Dict(v => s for (s, v) in pairs(parent(DD.lookup(first(dims(xd))))) if !iszero(v))
-    records = parent(DD.lookup(first(dims(d))))
-    all(n -> haskey(at, n), records) || throw(
-        ArgumentError("the map is not defined on the points of the domain: its `Rec` lookup must hold each of the domain's `Rec` values")
-    )
     vals = hostarray(baseimage(x))
-    Base.require_one_based_indexing(vals)
-    rest = ntuple(_ -> Colon(), ndims(vals) - 1)
-    return IntensityMap(vals[map(n -> at[n], records), rest...], d, refdims(x), DD.name(x))
+    slot = hostslots(first(dims(xd)), first(dims(d)))
+    return IntensityMap(vals[slot, ntuple(_ -> Colon(), ndims(vals) - 1)...], d, refdims(x), DD.name(x))
 end
 
 # A host copy of `v`; a `FieldDimArray` keeps its layout.
@@ -153,17 +158,12 @@ function _blockvalues(x::DD.AbstractDimArray, d::StructuredDomain, pad)
     map(DD.name, xdims) == keys(d) && Base.tail(xdims) == Base.tail(dims(d)) || throw(
         DimensionMismatch("the map's dims $(map(DD.name, xdims)) must equal the domain's dims $(keys(d)), apart from the `Rec` lookup")
     )
-    slots = parent(DD.lookup(first(dims(d))))
-    real = findall(!=(0), slots)
-    records = parent(DD.lookup(first(xdims)))
-    at = Dict(v => i for (i, v) in pairs(records))
-    length(at) == length(records) == length(real) && all(s -> haskey(at, slots[s]), real) || throw(
+    slot = hostslots(first(dims(d)), first(xdims))
+    allunique(slot) && length(slot) == count(!iszero, DD.lookup(first(dims(d)))) || throw(
         ArgumentError("the map is not defined on the points of the domain: its `Rec` lookup must hold each of the domain's `Rec` values other than 0 (padding) once")
     )
     v = parent(x)
-    Base.require_one_based_indexing(v)
-    y = similar(v, (length(slots), Base.tail(size(v))...))
-    copyto!(selectdim(y, 1, real), selectdim(v, 1, map(s -> at[slots[s]], real)))
-    fill!(selectdim(y, 1, findall(==(0), slots)), pad)
+    y = fill!(similar(v, (first(size(d)), Base.tail(size(v))...)), pad)
+    y[slot, ntuple(_ -> Colon(), ndims(v) - 1)...] = v
     return y
 end

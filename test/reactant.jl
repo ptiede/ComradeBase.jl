@@ -506,7 +506,7 @@ end
             rback = tohost(todevice(rdata, srv), rv)
             @test axisdims(rback) === rv
             @test baseimage(rback) == baseimage(rdata)
-            @test_throws "its `Rec` lookup must hold each of the domain's `Rec` values" tohost(sdata, StructuredDomain((; U = randn(n + 1), V = randn(n + 1))))
+            @test_throws "must hold each `Rec` value of the host domain" tohost(sdata, StructuredDomain((; U = randn(n + 1), V = randn(n + 1))))
             pdata = IntensityMap(FieldDimArray{StokesParams}(randn(n, 4)), vis)
             pback = tohost(todevice(pdata, sv; pad = zero(eltype(pdata))), vis)
             @test baseimage(stokes(pback, :U)) == baseimage(stokes(pdata, :U))
