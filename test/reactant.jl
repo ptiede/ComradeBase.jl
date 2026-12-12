@@ -194,12 +194,12 @@ end
 end
 
 # Index ranges along `dim` held by each device, deduplicated and sorted.
-function stored_blocks(a, dim)
+function stored_partitions(a, dim)
     slices = a.sharding.device_to_array_slices
     return sort!(unique(map(s -> s[dim], slices)); by = first)
 end
-# Blocks of `n` elements split over `k` devices, with the last block padded when needed.
-function split_blocks(n, k)
+# Partitions of `n` elements split over `k` devices, with the last partition padded when needed.
+function split_partitions(n, k)
     b = cld(n, k)
     return [((i - 1) * b + 1):(i * b) for i in 1:k]
 end
@@ -256,8 +256,8 @@ end
             x = rand(2ndev, 3)
             split = Reactant.to_rarray(x; sharding = Reactant.Sharding.DimsSharding(mesh, (1,), (:d,)))
             replicated = Reactant.to_rarray(x; sharding = Reactant.Sharding.Replicated(mesh))
-            @test stored_blocks(split, 1) == split_blocks(2ndev, ndev)
-            @test stored_blocks(replicated, 1) == [1:(2ndev)]
+            @test stored_partitions(split, 1) == split_partitions(2ndev, ndev)
+            @test stored_partitions(replicated, 1) == [1:(2ndev)]
             @test Reactant.Sharding.is_sharded(replicated)
         end
 
@@ -271,7 +271,7 @@ end
             img2 = IntensityMap(rand(nx, 6), axisdims(img))
             simg2 = todevice(img2, sg)
             @test axisdims(simg2) === sg
-            @test stored_blocks(baseimage(simg2), 1) == split_blocks(nx, ndev)
+            @test stored_partitions(baseimage(simg2), 1) == split_partitions(nx, ndev)
             back = tohost(simg2, axisdims(img))
             @test axisdims(back) === axisdims(img)
             @test baseimage(back) == baseimage(img2)
@@ -279,8 +279,8 @@ end
             @test_throws "the map's dims must equal the grid's dims" todevice(IntensityMap(rand(nx, 6), spatialgrid(5.0, 5.0, nx, 6)), sg)
             f(a) = baseimage(a) .* 2 .+ sum(baseimage(a))
             @test Array(@jit(f(simg))) ≈ f(img)
-            @test stored_blocks(baseimage(simg), 1) == split_blocks(nx, ndev)
-            @test stored_blocks(baseimage(simg), 2) == [1:6]
+            @test stored_partitions(baseimage(simg), 1) == split_partitions(nx, ndev)
+            @test stored_partitions(baseimage(simg), 2) == [1:6]
             simg2 = @jit((a -> a .* 2)(simg))
             @test simg2 isa IntensityMap
             @test Array(baseimage(simg2)) ≈ 2 .* baseimage(img)
@@ -290,8 +290,8 @@ end
             nx = ndev + 1
             img = IntensityMap(rand(nx, 4), spatialgrid(10.0, 10.0, nx, 4))
             simg = todevice(img, ShardLayout(mesh; X = :d))
-            @test stored_blocks(baseimage(simg), 1) == split_blocks(nx, ndev)
-            @test last(last(stored_blocks(baseimage(simg), 1))) > nx
+            @test stored_partitions(baseimage(simg), 1) == split_partitions(nx, ndev)
+            @test last(last(stored_partitions(baseimage(simg), 1))) > nx
             f(a) = baseimage(a) .* 2 .+ sum(baseimage(a))
             @test Array(@jit(f(simg))) ≈ f(img)
         end
@@ -306,8 +306,8 @@ end
             for layout in (ShardLayout(mesh; Fr = :d), ShardLayout(mesh2; Fr = :a, Ti = :b), ShardLayout(mesh2; Fr = (:a, :b)))
                 simg = todevice(img, layout)
                 @test Array(@jit(f(simg))) ≈ f(img)
-                @test stored_blocks(baseimage(simg), 4) == split_blocks(nf, ndev)
-                @test stored_blocks(baseimage(simg), 3) == [1:3]
+                @test stored_partitions(baseimage(simg), 4) == split_partitions(nf, ndev)
+                @test stored_partitions(baseimage(simg), 3) == [1:3]
             end
         end
 
@@ -317,8 +317,8 @@ end
             simg = todevice(img, ShardLayout(mesh; X = :d))
             f(a) = sum(abs2, baseimage(stokes(a, :Q))) + sum(baseimage(stokes(a, :V)))
             @test Float64(@jit(f(simg))) ≈ f(img)
-            @test stored_blocks(parent(baseimage(simg)), 1) == split_blocks(nx, ndev)
-            @test stored_blocks(parent(baseimage(simg)), 3) == [1:4]
+            @test stored_partitions(parent(baseimage(simg)), 1) == split_partitions(nx, ndev)
+            @test stored_partitions(parent(baseimage(simg)), 3) == [1:4]
             back = tohost(simg, axisdims(img))
             @test axisdims(back) === axisdims(img)
             @test baseimage(stokes(back, :Q)) == baseimage(stokes(img, :Q))
@@ -335,15 +335,15 @@ end
             @test executor(sdvis) === ReactantEx()
             vis = @jit(visibilitymap(mr, sdvis))
             @test Array(baseimage(vis)) ≈ baseimage(visibilitymap(m, dvis))
-            @test stored_blocks(ComradeBase.coords(sdvis).U, 1) == split_blocks(nvis, ndev)
-            @test stored_blocks(baseimage(vis), 1) == split_blocks(nvis, ndev)
+            @test stored_partitions(ComradeBase.coords(sdvis).U, 1) == split_partitions(nvis, ndev)
+            @test stored_partitions(baseimage(vis), 1) == split_partitions(nvis, ndev)
             test_clean_hlo(repr(@code_hlo visibilitymap(mr, sdvis)))
             mp = PolTest(1.5)
             mpr = @jit PolTest(ConcreteRNumber(mp.size))
             vp = @jit(visibilitymap(mpr, sdvis))
             @test Array(parent(baseimage(vp))) ≈ parent(baseimage(visibilitymap(mp, dvis)))
-            @test stored_blocks(parent(baseimage(vp)), 1) == split_blocks(nvis, ndev)
-            @test stored_blocks(parent(baseimage(vp)), 2) == [1:4]
+            @test stored_partitions(parent(baseimage(vp)), 1) == split_partitions(nvis, ndev)
+            @test stored_partitions(parent(baseimage(vp)), 2) == [1:4]
             test_clean_hlo(repr(@code_hlo visibilitymap(mpr, sdvis)))
         end
 
@@ -357,16 +357,16 @@ end
             @test dims(sd) === dims(dvf)
             @test executor(sd) === ReactantEx(ShardLayout(mesh; Fr = :d))
             sdata = todevice(IntensityMap(randn(npt, nf), dvf), @jit(identity(sd)))
-            @test stored_blocks(baseimage(sdata), 2) == split_blocks(nf, ndev)
+            @test stored_partitions(baseimage(sdata), 2) == split_partitions(nf, ndev)
             cs = ComradeBase.coords(sd)
             @test Array(cs.U) == ComradeBase.coords(dvf).U
-            @test stored_blocks(cs.U, 2) == split_blocks(nf, ndev)
-            @test stored_blocks(cs.U, 1) == [1:npt]
-            @test stored_blocks(cs.Ti, 1) == [1:npt]
+            @test stored_partitions(cs.U, 2) == split_partitions(nf, ndev)
+            @test stored_partitions(cs.U, 1) == [1:npt]
+            @test stored_partitions(cs.Ti, 1) == [1:npt]
             m = BlobTest(4.0)
             vis = @jit(visibilitymap(m, sd))
             @test Array(baseimage(vis)) ≈ baseimage(visibilitymap(m, dvf))
-            @test stored_blocks(baseimage(vis), 2) == split_blocks(nf, ndev)
+            @test stored_partitions(baseimage(vis), 2) == split_partitions(nf, ndev)
             @test_throws "dimension `Ti` is not a dimension of the StructuredDomain; available dimensions are (:Rec, :Fr)" todevice(dvf, ShardLayout(mesh; Ti = :d))
             @test_throws "an array with dims (:Rec, :Fr) would be split over the mesh axes (Rec = :d, Fr = :d), which use a mesh axis twice" todevice(dvf, ShardLayout(mesh; Rec = :d, Fr = :d))
             @test_throws "an array with dims (:X, :Y) would be split over the mesh axes (X = :d, Y = :d), which use a mesh axis twice" todevice(spatialgrid(10.0, 10.0, 8, 8), ShardLayout(mesh; X = :d, Y = :d))
@@ -375,7 +375,7 @@ end
         @testset "StructuredDomain along Rec" begin
             dpt = StructuredDomain((; U = 0.2 .* randn(4ndev), V = 0.2 .* randn(4ndev)))
             sd = todevice(dpt, ShardLayout(mesh; Rec = :d))
-            @test stored_blocks(ComradeBase.coords(sd).U, 1) == split_blocks(4ndev, ndev)
+            @test stored_partitions(ComradeBase.coords(sd).U, 1) == split_partitions(4ndev, ndev)
             m = BlobTest(4.0)
             @test Array(baseimage(@jit(visibilitymap(m, sd)))) ≈ baseimage(visibilitymap(m, dpt))
         end
@@ -388,17 +388,17 @@ end
             layout = ShardLayout(mesh; Rec = :d)
             sd = todevice(dts, layout)
             rec = parent(DD.lookup(first(dims(sd))))
-            @test rec == parent(DD.lookup(first(dims(ComradeBase._blockdomain(dts, ndev)))))
+            @test rec == parent(DD.lookup(first(dims(ComradeBase.partitiondomain(dts, ndev)))))
             per = length(rec) ÷ ndev
-            blocks = [filter(!=(0), rec[((k - 1) * per + 1):(k * per)]) for k in 1:ndev]
-            @test sort(reduce(vcat, blocks)) == 1:np
-            @test all(t -> count(b -> t in ts[b], blocks) == 1, unique(ts))
-            @test stored_blocks(ComradeBase.coords(sd).U, 1) == split_blocks(length(rec), ndev)
+            partitions = [filter(!=(0), rec[((k - 1) * per + 1):(k * per)]) for k in 1:ndev]
+            @test sort(reduce(vcat, partitions)) == 1:np
+            @test all(t -> count(b -> t in ts[b], partitions) == 1, unique(ts))
+            @test stored_partitions(ComradeBase.coords(sd).U, 1) == split_partitions(length(rec), ndev)
             m = BlobTest(4.0)
             vis = visibilitymap(m, dts)
             svis = todevice(vis, layout)
             @test parent(DD.lookup(first(dims(svis)))) == rec
-            @test Array(baseimage(svis)) == ComradeBase._blockvalues(vis, ComradeBase._blockdomain(dts, ndev), 0.0im)
+            @test Array(baseimage(svis)) == ComradeBase.partitionvalues(vis, ComradeBase.partitiondomain(dts, ndev), 0.0im)
             @test Array(baseimage(@jit(visibilitymap(m, sd)))) ≈ Array(baseimage(svis))
             dual = todevice(DualDomain(spatialgrid(10.0, 10.0, 4, 4), dts), layout)
             @test parent(DD.lookup(first(dims(ComradeBase.visdomain(dual))))) == rec
@@ -415,17 +415,17 @@ end
         @testset "IntensityMap over a StructuredDomain" begin
             vis = visibilitymap(BlobTest(4.0), dvf)
             svis = todevice(vis, ShardLayout(mesh; Fr = :d))
-            @test stored_blocks(baseimage(svis), 2) == split_blocks(nf, ndev)
-            @test stored_blocks(ComradeBase.coords(axisdims(svis)).V, 2) == split_blocks(nf, ndev)
+            @test stored_partitions(baseimage(svis), 2) == split_partitions(nf, ndev)
+            @test stored_partitions(ComradeBase.coords(axisdims(svis)).V, 2) == split_partitions(nf, ndev)
             @test Array(baseimage(svis)) == baseimage(vis)
 
             c = IntensityMap(FieldDimArray{SMatrix{2, 2}}(rand(ComplexF64, npt, nf, 2, 2)), dvf)
             sc = todevice(c, ShardLayout(mesh; Fr = :d))
             @test sc isa CoherencyMap
-            @test stored_blocks(parent(baseimage(sc)), 2) == split_blocks(nf, ndev)
-            @test stored_blocks(parent(baseimage(sc)), 3) == [1:2]
-            @test stored_blocks(parent(baseimage(sc)), 4) == [1:2]
-            @test stored_blocks(ComradeBase.coords(axisdims(sc)).U, 2) == split_blocks(nf, ndev)
+            @test stored_partitions(parent(baseimage(sc)), 2) == split_partitions(nf, ndev)
+            @test stored_partitions(parent(baseimage(sc)), 3) == [1:2]
+            @test stored_partitions(parent(baseimage(sc)), 4) == [1:2]
+            @test stored_partitions(ComradeBase.coords(axisdims(sc)).U, 2) == split_partitions(nf, ndev)
             f(c) = sum(abs2, baseimage(coherency(c, 1, 2)))
             @test Float64(@jit(f(sc))) ≈ f(c)
         end
@@ -438,9 +438,9 @@ end
                 simg = todevice(img, ShardLayout(mesh22; Ti = :t, Fr = :f))
                 @test dims(axisdims(simg)) === dims(g)
                 @test executor(axisdims(simg)) === ReactantEx(ShardLayout(mesh22; Ti = :t, Fr = :f))
-                @test stored_blocks(baseimage(simg), 3) == split_blocks(4, 2)
-                @test stored_blocks(baseimage(simg), 4) == split_blocks(2, 2)
-                @test stored_blocks(baseimage(simg), 1) == [1:6]
+                @test stored_partitions(baseimage(simg), 3) == split_partitions(4, 2)
+                @test stored_partitions(baseimage(simg), 4) == split_partitions(2, 2)
+                @test stored_partitions(baseimage(simg), 1) == [1:6]
                 f(a) = sum(baseimage(a); dims = (1, 2))
                 @test Array(@jit(f(simg))) ≈ f(img)
             end
@@ -451,10 +451,10 @@ end
             layout = ShardLayout(mesh; Fr = :d)
             st = todevice((dvf, dvf2), layout)
             @test st isa Tuple{<:StructuredDomain, <:StructuredDomain}
-            @test stored_blocks(ComradeBase.coords(st[2]).U, 2) == split_blocks(nf, ndev)
+            @test stored_partitions(ComradeBase.coords(st[2]).U, 2) == split_partitions(nf, ndev)
             snt = todevice((; a = dvf, b = dvf2), layout)
             @test keys(snt) == (:a, :b)
-            @test stored_blocks(ComradeBase.coords(snt.a).U, 2) == split_blocks(nf, ndev)
+            @test stored_partitions(ComradeBase.coords(snt.a).U, 2) == split_partitions(nf, ndev)
             @test_throws "dimension `Fr` is not a dimension of the StructuredDomain" todevice((dvf, StructuredDomain((; U = randn(3), V = randn(3)))), layout)
 
             gim = RectiGrid((X(range(-10.0, 10.0; length = 6)), Y(range(-10.0, 10.0; length = 6)), Ti([0.0, 0.5, 0.8, 1.2]), frs))
@@ -464,15 +464,15 @@ end
             @test dims(imgdomain(sdd)) === dims(gim)
             @test executor(imgdomain(sdd)) === ReactantEx(ShardLayout(mesh; Fr = :d))
             @test dims(visdomain(sdd)) === dims(dvf)
-            @test stored_blocks(ComradeBase.coords(visdomain(sdd)).U, 2) == split_blocks(nf, ndev)
+            @test stored_partitions(ComradeBase.coords(visdomain(sdd)).U, 2) == split_partitions(nf, ndev)
             @test !haskey(ComradeBase.coords(visdomain(sdd)), :valid)
             sdata = todevice(IntensityMap(randn(npt, nf), dvf), visdomain(sdd))
-            @test stored_blocks(baseimage(sdata), 2) == split_blocks(nf, ndev)
-            @test stored_blocks(baseimage(sdata), 1) == [1:npt]
+            @test stored_partitions(baseimage(sdata), 2) == split_partitions(nf, ndev)
+            @test stored_partitions(baseimage(sdata), 1) == [1:npt]
             @test_throws "dimension `Pol` is not a dimension of the DualDomain" todevice(dd, ShardLayout(mesh; Pol = :d))
         end
 
-        @testset "Dual domain blocked along Ti" begin
+        @testset "Dual domain partitioned along Ti" begin
             nt = 2ndev
             ti = frames(Ti, collect(0.0:(nt - 1)), collect(0.0:(nt - 1)) .+ 0.9)
             occupancy = [k == 1 ? 3 : 1 for k in 1:nt]
@@ -487,14 +487,14 @@ end
             @test length(slots) == Mb * ndev
             @test slots[1:Mb] == [1, 2, 3, 4]
             @test filter(!=(0), slots) == 1:n
-            @test stored_blocks(ComradeBase.coords(sv).U, 1) == split_blocks(Mb * ndev, ndev)
-            @test stored_blocks(ComradeBase.coords(sv).valid, 1) == split_blocks(Mb * ndev, ndev)
+            @test stored_partitions(ComradeBase.coords(sv).U, 1) == split_partitions(Mb * ndev, ndev)
+            @test stored_partitions(ComradeBase.coords(sv).valid, 1) == split_partitions(Mb * ndev, ndev)
             @test Array(ComradeBase.coords(sv).valid) == (slots .!= 0)
 
             data = IntensityMap(randn(ComplexF64, n), vis)
             sdata = todevice(data, sv)
             @test axisdims(sdata) === sv
-            @test stored_blocks(baseimage(sdata), 1) == split_blocks(Mb * ndev, ndev)
+            @test stored_partitions(baseimage(sdata), 1) == split_partitions(Mb * ndev, ndev)
             real = findall(!=(0), slots)
             @test Array(baseimage(sdata))[real] == baseimage(data)
             back = tohost(sdata, vis)
@@ -517,7 +517,7 @@ end
 
             m = BlobTest(4.0)
             svis = @jit(visibilitymap(m, sv))
-            @test stored_blocks(baseimage(svis), 1) == split_blocks(Mb * ndev, ndev)
+            @test stored_partitions(baseimage(svis), 1) == split_partitions(Mb * ndev, ndev)
             @test Array(baseimage(svis))[real] ≈ baseimage(visibilitymap(m, vis))
             @test baseimage(tohost(svis, vis)) ≈ baseimage(visibilitymap(m, vis))
             hlo = repr(@code_xla shardy_passes = :to_mhlo_shardings visibilitymap(m, sv))
@@ -548,7 +548,7 @@ end
                 t = [0.1, 0.2, 0.3, 2.1, 2.2, 3.5]
                 n = length(t)
                 fr = Fr([86.0e9, 230.0e9])
-                devblocks(a) = a.sharding.device_to_array_slices
+                devpartitions(a) = a.sharding.device_to_array_slices
 
                 vis = StructuredDomain((Rec(n), fr); U = 0.1 .* randn(n), V = 0.1 .* randn(n), Ti = t)
                 g = spatialgrid(10.0, 10.0, 6, 6) ⊗ ti ⊗ fr
@@ -557,7 +557,7 @@ end
                 @test size(sv) == (6, 2)
                 data = todevice(IntensityMap(randn(n, 2), vis), sv)
                 img = todevice(IntensityMap(rand(6, 6, 4, 2), g), layout)
-                for (ib, db) in zip(devblocks(baseimage(img)), devblocks(baseimage(data)))
+                for (ib, db) in zip(devpartitions(baseimage(img)), devpartitions(baseimage(data)))
                     @test cld(last(ib[3]), 2) == cld(last(db[1]), 3)
                     @test ib[4] == db[2]
                 end
@@ -566,15 +566,15 @@ end
                 @test Array(baseimage(@jit(visibilitymap(m, sv))))[real, :] ≈ baseimage(visibilitymap(m, vis))
                 @test_throws "use a mesh axis twice" todevice(DualDomain(spatialgrid(10.0, 10.0, 6, 6) ⊗ ti, vis), ShardLayout(mesh22; Ti = :t, Fr = :t))
                 dfr = todevice(IntensityMap(randn(n, 2), vis), todevice(vis, ShardLayout(mesh22; Fr = :f)))
-                @test stored_blocks(baseimage(dfr), 2) == [1:1, 2:2]
-                @test stored_blocks(baseimage(dfr), 1) == [1:n]
+                @test stored_partitions(baseimage(dfr), 2) == [1:1, 2:2]
+                @test stored_partitions(baseimage(dfr), 1) == [1:n]
 
                 f = [86.0e9, 230.0e9, 230.0e9, 86.0e9, 86.0e9, 230.0e9]
                 vf = StructuredDomain((; U = randn(n), V = randn(n), Ti = t, Fr = f))
                 svf = visdomain(todevice(DualDomain(g, vf), layout))
                 @test parent(DD.lookup(first(dims(svf)))) == [1, 0, 2, 3, 4, 5, 6, 0]
                 dataf = todevice(IntensityMap(randn(n), vf), svf)
-                for (ib, db) in zip(devblocks(baseimage(img)), devblocks(baseimage(dataf)))
+                for (ib, db) in zip(devpartitions(baseimage(img)), devpartitions(baseimage(dataf)))
                     @test 2 * (cld(last(ib[3]), 2) - 1) + last(ib[4]) == cld(last(db[1]), 2)
                 end
             end
@@ -605,7 +605,7 @@ end
                 host[idx[p, 1], idx[p, 2], idx[p, 3]] += 2G[idx[p, 1], idx[p, 2], idx[p, 3]]
             end
             @test Array(dG) ≈ host
-            @test stored_blocks(dG, 3) == split_blocks(nt, ndev)
+            @test stored_partitions(dG, 3) == split_partitions(nt, ndev)
             @test !occursin("all-gather", repr(@code_xla shardy_passes = :to_mhlo_shardings grad!(dGs, Gs, idxr)))
         end
 
@@ -613,7 +613,7 @@ end
             simg = todevice(img0, Reactant.Sharding.DimsSharding(mesh, (1,), (:d,)))
             @test axisdims(simg) === axisdims(img0)
             @test Array(baseimage(simg)) == baseimage(img0)
-            @test stored_blocks(baseimage(simg), 1) == split_blocks(2ndev, ndev)
+            @test stored_partitions(baseimage(simg), 1) == split_partitions(2ndev, ndev)
         end
     end
 end

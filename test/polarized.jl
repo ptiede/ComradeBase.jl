@@ -470,16 +470,16 @@ end
             @test baseimage(simg) isa FieldDimArray
             @test dims(axisdims(simg)) === dims(axisdims(img))
             @test executor(axisdims(simg)) === ReactantEx(ShardLayout(mesh; X = :d))
-            @test stored_blocks(dense(simg), 1) == split_blocks(nx, ndev)
-            @test stored_blocks(dense(simg), 3) == [1:4]
+            @test stored_partitions(dense(simg), 1) == split_partitions(nx, ndev)
+            @test stored_partitions(dense(simg), 3) == [1:4]
             r = @jit times2(simg)
             @test Array(dense(r)) ≈ 2 .* P
-            @test stored_blocks(dense(r), 1) == split_blocks(nx, ndev)
+            @test stored_partitions(dense(r), 1) == split_partitions(nx, ndev)
             @test Float64(@jit slabloss(simg)) ≈ slabloss(img)
             gsh = @jit gradient(dense(simg), g)
             gun = Array(@jit gradient(Reactant.to_rarray(P), g))
             @test Array(gsh) ≈ gun
-            @test stored_blocks(gsh, 1) == split_blocks(nx, ndev)
+            @test stored_partitions(gsh, 1) == split_partitions(nx, ndev)
             @test gun ≈ expected_gradient(P)
             @test_throws "available dimensions are (:X, :Y)" todevice(img, ShardLayout(mesh; Stokes = :d))
         end
@@ -490,9 +490,9 @@ end
             P = rand(6, 5, 2, nf, 4)
             img = stokesview(P, g)
             simg = todevice(img, ShardLayout(mesh; Fr = :d))
-            @test stored_blocks(dense(simg), 4) == split_blocks(nf, ndev)
-            @test stored_blocks(dense(simg), 5) == [1:4]
-            @test stored_blocks(dense(simg), 3) == [1:2]
+            @test stored_partitions(dense(simg), 4) == split_partitions(nf, ndev)
+            @test stored_partitions(dense(simg), 5) == [1:4]
+            @test stored_partitions(dense(simg), 3) == [1:2]
             @test Array(dense(@jit times2(simg))) ≈ 2 .* P
 
             gsh = Array(@jit gradient(dense(simg), g))
@@ -510,27 +510,27 @@ end
             )
             vis = visibilitymap(PolTest(1.5), d)
             svis = todevice(vis, ShardLayout(mesh; Fr = :d))
-            @test stored_blocks(dense(svis), 2) == split_blocks(nf, ndev)
+            @test stored_partitions(dense(svis), 2) == split_partitions(nf, ndev)
             c = coherencymap(vis, CirBasis())
             test_clean_hlo(repr(@code_hlo coherencymap(svis, CirBasis())))
             test_clean_hlo(repr(@code_hlo stokesmap(todevice(c, ShardLayout(mesh; Fr = :d)), CirBasis())))
             rt = @jit coherencyroundtrip(svis, CirBasis())
-            @test stored_blocks(dense(rt), 2) == split_blocks(nf, ndev)
-            @test stored_blocks(dense(rt), 3) == [1:4]
+            @test stored_partitions(dense(rt), 2) == split_partitions(nf, ndev)
+            @test stored_partitions(dense(rt), 3) == [1:4]
             @test Array(dense(rt)) ≈ dense(vis)
             sc = @jit coherencymap(svis, CirBasis())
             @test sc isa CoherencyMap
             @test Array(dense(sc)) ≈ dense(c)
-            @test stored_blocks(dense(sc), 2) == split_blocks(nf, ndev)
-            @test stored_blocks(dense(sc), 3) == [1:2]
+            @test stored_partitions(dense(sc), 2) == split_partitions(nf, ndev)
+            @test stored_partitions(dense(sc), 3) == [1:2]
             # The returned domain coordinates are replicated arrays that come back without a
             # sharding; passing them through a second `@jit` next to sharded arrays throws
             # Reactant's `TODO(#2234)` error (Reactant.jl#3399).
             @test_broken (@jit(stokesmap(sc, CirBasis())); true)
             shc = todevice(c, ShardLayout(mesh; Fr = :d))
             @test shc isa CoherencyMap
-            @test stored_blocks(dense(shc), 2) == split_blocks(nf, ndev)
-            @test stored_blocks(dense(shc), 3) == [1:2]
+            @test stored_partitions(dense(shc), 2) == split_partitions(nf, ndev)
+            @test stored_partitions(dense(shc), 3) == [1:2]
             @test_throws "available dimensions are (:Rec, :Fr)" todevice(c, ShardLayout(mesh; Fa = :d))
         end
     end

@@ -90,17 +90,17 @@ a dual domain); for a collection, of every element.
 
 When the layout splits `Rec`, or an image plane dim such as `Ti` that the visibility domain
 matches through a per-point coordinate rather than a dim, the points of a `StructuredDomain`
-(alone, under an `IntensityMap`, or in a dual domain) are grouped into one block per device:
+(alone, under an `IntensityMap`, or in a dual domain) are grouped into one partition per device:
 
 - a `Rec` split groups whole time stamps (equal `Ti`; without `Ti`, consecutive points), with
-  block sizes equal to within one stamp;
+  partition sizes equal to within one stamp;
 - a plane split groups the points of each device's planes (see [`frameindex`](@ref)), and
   `Rec` is split over the plane dims' mesh axes in the image's dim order.
 
-Each block is a contiguous range of `Rec`, padded to the longest block, and keeps its points'
+Each partition is a contiguous range of `Rec`, padded to the longest partition, and keeps its points'
 order; the visibility domain's executor records the layout. The `Rec` lookup holds each slot's
 original `Rec` value and `0` for padding. Padding slots have zero baselines and
-`valid = false`, copy their block's last point otherwise, and for a plane split lie in the
+`valid = false`, copy their partition's last point otherwise, and for a plane split lie in the
 device's first plane. A domain already placed with the same mesh and `Rec` split keeps its
 points, even if the requested split would group them differently.
 

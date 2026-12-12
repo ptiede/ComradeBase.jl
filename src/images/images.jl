@@ -9,7 +9,7 @@ include("coherency.jl")
 export fluxdensity, centroid, second_moment, axisdims,
     spatialgrid, pixelsizes, domainpoints, phasecenter
 include("methods.jl")
-include("blocks.jl")
+include("partitions.jl")
 
 """
     intensitymap(model::AbstractModel, dims::AbstractDomain)

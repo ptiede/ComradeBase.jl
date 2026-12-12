@@ -220,7 +220,7 @@ using ComradeBase: StructuredDomain, Rec, coordspans, allocate_vismap, allocate_
     end
 end
 
-@testset "Blocked visibility domains" begin
+@testset "Partitioned visibility domains" begin
     ti = frames(Ti, [0.0, 1.0, 2.0, 3.0], [0.9, 1.9, 2.9, 3.9])
     t = [0.1, 0.2, 0.3, 1.5, 2.1, 2.2, 2.3, 2.4, 2.5, 3.5]
     n = length(t)
@@ -229,8 +229,8 @@ end
     vis = StructuredDomain((Rec(n), fr); U = u, V = 1.0e6 .* randn(n), Ti = t, ant = collect(1:n))
     lookupof(d) = parent(DD.lookup(first(dims(d))))
 
-    @testset "uneven blocks" begin
-        b = ComradeBase._blockdomain(vis, (ti,), (2,))
+    @testset "uneven partitions" begin
+        b = ComradeBase.partitiondomain(vis, (ti,), (2,))
         @test lookupof(b) == [1, 2, 3, 4, 0, 0, 5, 6, 7, 8, 9, 10]
         @test b.valid == (lookupof(b) .!= 0)
         @test coordspans(b).valid == (:Rec,)
@@ -244,36 +244,36 @@ end
 
     @testset "a plane-sliced domain keeps its plane" begin
         s = axisdims(IntensityMap(zeros(n, 2), vis)[Fr = 2])
-        b = ComradeBase._blockdomain(s, (ti,), (2,))
+        b = ComradeBase.partitiondomain(s, (ti,), (2,))
         @test DD.refdims(b) == DD.refdims(s)
         @test all(p -> p.Fr == fr[2], domainpoints(b))
     end
 
-    @testset "an empty block and an existing valid mask" begin
+    @testset "an empty partition and an existing valid mask" begin
         late = StructuredDomain((Rec(n), fr); U = u, V = u, Ti = t .+ 2.0 .* (t .< 2), valid = (1:n) .!= 3)
-        b = ComradeBase._blockdomain(late, (frames(Ti, 0:6.0),), (3,))
+        b = ComradeBase.partitiondomain(late, (frames(Ti, 0:6.0),), (3,))
         @test lookupof(b) == [zeros(Int, 10); 1:10; zeros(Int, 10)]
         @test b.valid == [falses(10); (1:n) .!= 3; falses(10)]
         @test b.Ti[[1:10; 21:30]] == [fill(0.5, 10); fill(4.5, 10)]
         perfr = StructuredDomain((Rec(n), fr); U = u, V = u, Ti = t, valid = [true, false] => (:Fr,))
-        bf = ComradeBase._blockdomain(perfr, (ti,), (2,))
+        bf = ComradeBase.partitiondomain(perfr, (ti,), (2,))
         @test coordspans(bf).valid == (:Rec, :Fr)
         @test bf.valid == (lookupof(bf) .!= 0) .& [true false]
     end
 
     @testset "points in any order" begin
         rev = axisdims(IntensityMap(zeros(n, 2), vis)[Rec(n:-1:1)])
-        b = ComradeBase._blockdomain(rev, (ti,), (2,))
+        b = ComradeBase.partitiondomain(rev, (ti,), (2,))
         @test lookupof(b) == [4, 3, 2, 1, 0, 0, 10, 9, 8, 7, 6, 5]
         @test b.Ti[lookupof(b) .!= 0] == t[[4, 3, 2, 1, 10, 9, 8, 7, 6, 5]]
         x = IntensityMap(randn(n, 2), vis)
-        @test ComradeBase._blockvalues(x[Rec(n:-1:1)], b, 0.0) == ComradeBase._blockvalues(x, b, 0.0)
-        @test ComradeBase._blockvalues(x, b, 0.0)[1, :] == baseimage(x)[4, :]
+        @test ComradeBase.partitionvalues(x[Rec(n:-1:1)], b, 0.0) == ComradeBase.partitionvalues(x, b, 0.0)
+        @test ComradeBase.partitionvalues(x, b, 0.0)[1, :] == baseimage(x)[4, :]
     end
 
-    @testset "padding stays in its block's first plane" begin
+    @testset "padding stays in its partition's first plane" begin
         tend = Ti(DD.Lookups.Sampled([1.0, 2.0]; span = DD.Lookups.Regular(1.0), sampling = DD.Lookups.Intervals(DD.Lookups.End()), order = DD.Lookups.ForwardOrdered()))
-        b = ComradeBase._blockdomain(StructuredDomain((; U = randn(3), V = randn(3), Ti = [0.2, 1.5, 1.7])), (tend,), (2,))
+        b = ComradeBase.partitiondomain(StructuredDomain((; U = randn(3), V = randn(3), Ti = [0.2, 1.5, 1.7])), (tend,), (2,))
         @test lookupof(b) == [1, 0, 2, 3]
         @test b.Ti[2] == 0.5
         @test frameindex(tend, b.Ti) == [1, 1, 2, 2]
@@ -284,11 +284,11 @@ end
         dfr = StructuredDomain((Rec(n),); U = randn(n), V = randn(n), Ti = t, Fr = f)
         p = sortperm(collect(zip(cld.(frameindex(ti, t), 2), f)))
         ds = StructuredDomain((Rec(n),); U = randn(n), V = randn(n), Ti = t[p], Fr = f[p])
-        b = ComradeBase._blockdomain(ds, (ti, fr), (2, 2))
+        b = ComradeBase.partitiondomain(ds, (ti, fr), (2, 2))
         @test lookupof(b) == [1, 2, 3, 0, 4, 0, 0, 0, 5, 6, 0, 0, 7, 8, 9, 10]
         @test b.Fr[[4, 6, 11]] == [230.0e9, 345.0e9, 230.0e9]
         @test b.Ti[[4, 6, 11]] == [0.45, 0.45, 2.45]
-        bu = ComradeBase._blockdomain(dfr, (ti, fr), (2, 2))
+        bu = ComradeBase.partitiondomain(dfr, (ti, fr), (2, 2))
         @test lookupof(bu) == map(s -> s == 0 ? 0 : p[s], lookupof(b))
         real = lookupof(bu) .!= 0
         @test bu.Ti[real] == t[lookupof(bu)[real]]
@@ -299,25 +299,25 @@ end
     @testset "time stamps kept together along Rec" begin
         ts = [0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 2.0, 3.0, 3.0]
         d = StructuredDomain((Rec(n), fr); U = u, V = u, Ti = ts)
-        @test lookupof(ComradeBase._blockdomain(d, 2)) == 1:10
-        b = ComradeBase._blockdomain(d, 3)
+        @test lookupof(ComradeBase.partitiondomain(d, 2)) == 1:10
+        b = ComradeBase.partitiondomain(d, 3)
         @test lookupof(b) == [1, 2, 3, 0, 0, 4, 5, 6, 7, 8, 9, 10, 0, 0, 0]
         @test b.valid == (lookupof(b) .!= 0)
         @test b.U[[4, 5, 13, 14, 15]] == zeros(5)
         @test b.Ti == [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0, 3.0]
         @test dims(b)[2] == fr
         rev = axisdims(IntensityMap(zeros(n, 2), d)[Rec(n:-1:1)])
-        @test lookupof(ComradeBase._blockdomain(rev, 2)) == [5, 4, 3, 2, 1, 10, 9, 8, 7, 6]
-        @test lookupof(ComradeBase._blockdomain(StructuredDomain((; U = u, V = u)), 4)) == [1, 2, 0, 3, 4, 5, 6, 7, 0, 8, 9, 10]
+        @test lookupof(ComradeBase.partitiondomain(rev, 2)) == [5, 4, 3, 2, 1, 10, 9, 8, 7, 6]
+        @test lookupof(ComradeBase.partitiondomain(StructuredDomain((; U = u, V = u)), 4)) == [1, 2, 0, 3, 4, 5, 6, 7, 0, 8, 9, 10]
         dnf = StructuredDomain((Rec(n), fr); U = randn(n, 2), V = randn(n, 2), Ti = repeat(ts, 1, 2))
-        @test_throws "`Ti` coordinate must span only `Rec`, got (:Rec, :Fr)" ComradeBase._blockdomain(dnf, 2)
-        @test_throws "`Rec` lookup contains 0" ComradeBase._blockdomain(b, 2)
-        @test_throws "`Rec` lookup repeats values" ComradeBase._blockdomain(StructuredDomain((Rec([1, 1, 2]),); U = u[1:3], V = u[1:3], Ti = ts[1:3]), 2)
+        @test_throws "`Ti` coordinate must span only `Rec`, got (:Rec, :Fr)" ComradeBase.partitiondomain(dnf, 2)
+        @test_throws "`Rec` lookup contains 0" ComradeBase.partitiondomain(b, 2)
+        @test_throws "`Rec` lookup repeats values" ComradeBase.partitiondomain(StructuredDomain((Rec([1, 1, 2]),); U = u[1:3], V = u[1:3], Ti = ts[1:3]), 2)
     end
 
-    @testset "fewer stamps than blocks" begin
+    @testset "fewer stamps than partitions" begin
         one = StructuredDomain((; U = u[1:6], V = u[1:6], Ti = fill(1.0, 6)))
-        b = ComradeBase._blockdomain(one, 3)
+        b = ComradeBase.partitiondomain(one, 3)
         @test lookupof(b) == [zeros(Int, 6); 1:6; zeros(Int, 6)]
         @test b.valid == (lookupof(b) .!= 0)
         @test b.U == [zeros(6); u[1:6]; zeros(6)]
@@ -325,18 +325,18 @@ end
     end
 
     @testset "errors" begin
-        @test_throws "no `Ti` coordinate" ComradeBase._blockdomain(StructuredDomain((; U = u, V = u)), (ti,), (2,))
+        @test_throws "no `Ti` coordinate" ComradeBase.partitiondomain(StructuredDomain((; U = u, V = u)), (ti,), (2,))
         dnf = StructuredDomain((Rec(n), fr); U = randn(n, 2), V = randn(n, 2), Ti = repeat(t, 1, 2))
-        @test_throws "coordinate must span only `Rec`, got (:Rec, :Fr)" ComradeBase._blockdomain(dnf, (ti,), (2,))
-        @test_throws "4 planes, which do not split evenly over its 3 shards" ComradeBase._blockdomain(vis, (ti,), (3,))
-        @test_throws "match no plane" ComradeBase._blockdomain(StructuredDomain((; U = u, V = u, Ti = t .+ 10)), (ti,), (2,))
-        @test_throws "`Rec` lookup contains 0" ComradeBase._blockdomain(StructuredDomain((Rec(0:(n - 1)),); U = u, V = u, Ti = t), (ti,), (2,))
+        @test_throws "coordinate must span only `Rec`, got (:Rec, :Fr)" ComradeBase.partitiondomain(dnf, (ti,), (2,))
+        @test_throws "4 planes, which do not split evenly over its 3 shards" ComradeBase.partitiondomain(vis, (ti,), (3,))
+        @test_throws "match no plane" ComradeBase.partitiondomain(StructuredDomain((; U = u, V = u, Ti = t .+ 10)), (ti,), (2,))
+        @test_throws "`Rec` lookup contains 0" ComradeBase.partitiondomain(StructuredDomain((Rec(0:(n - 1)),); U = u, V = u, Ti = t), (ti,), (2,))
     end
 
     @testset "carrying maps over and back" begin
-        b = ComradeBase._blockdomain(vis, (ti,), (2,))
+        b = ComradeBase.partitiondomain(vis, (ti,), (2,))
         x = IntensityMap(randn(ComplexF64, n, 2), vis)
-        y = IntensityMap(ComradeBase._blockvalues(x, b, 0.0im), b)
+        y = IntensityMap(ComradeBase.partitionvalues(x, b, 0.0im), b)
         @test baseimage(y)[5:6, :] == zeros(2, 2)
         back = y[Rec(DD.Where(!=(0)))]
         @test baseimage(back) == baseimage(x)
@@ -345,7 +345,7 @@ end
         @test all(axisdims(back).valid)
 
         c = IntensityMap(FieldDimArray{SMatrix{2, 2}}(rand(ComplexF64, n, 2, 2, 2)), vis)
-        yc = IntensityMap(ComradeBase._blockvalues(c, b, zero(eltype(c))), b)
+        yc = IntensityMap(ComradeBase.partitionvalues(c, b, zero(eltype(c))), b)
         @test yc isa CoherencyMap
         @test parent(baseimage(yc))[[1:4; 7:12], :, :, :] == parent(baseimage(c))
         @test iszero(parent(baseimage(yc))[5:6, :, :, :])
@@ -353,8 +353,8 @@ end
         @test y[Rec(DD.At(5))] == x[Rec(5)]
 
         @test y[Rec(DD.At(lookupof(vis)))] == y[Rec(DD.Where(!=(0)))]
-        @test_throws "must hold each of the domain's `Rec` values" ComradeBase._blockvalues(x[Rec(1:5)], b, 0.0im)
-        @test_throws "must hold each of the domain's `Rec` values" ComradeBase._blockvalues(x[Rec([1:9; 9])], b, 0.0im)
-        @test_throws DimensionMismatch ComradeBase._blockvalues(IntensityMap(randn(n), StructuredDomain((; U = u, V = u))), b, 0.0)
+        @test_throws "must hold each of the domain's `Rec` values" ComradeBase.partitionvalues(x[Rec(1:5)], b, 0.0im)
+        @test_throws "must hold each of the domain's `Rec` values" ComradeBase.partitionvalues(x[Rec([1:9; 9])], b, 0.0im)
+        @test_throws DimensionMismatch ComradeBase.partitionvalues(IntensityMap(randn(n), StructuredDomain((; U = u, V = u))), b, 0.0)
     end
 end

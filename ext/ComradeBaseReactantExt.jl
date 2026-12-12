@@ -101,7 +101,7 @@ _layoutpoints(g::AbstractRectiGrid, ::ShardLayout) = g
 function _layoutpoints(d::StructuredDomain, layout::ShardLayout)
     haskey(layout.axes, :Rec) || return d
     ex = ComradeBase.executor(d)
-    ex isa ReactantEx{<:ShardLayout} || return ComradeBase._blockdomain(_onhost(d), _nshards(layout, :Rec))
+    ex isa ReactantEx{<:ShardLayout} || return ComradeBase.partitiondomain(_onhost(d), _nshards(layout, :Rec))
     placed = ex.layout
     samemesh = all(f -> getfield(placed.mesh, f) == getfield(layout.mesh, f), fieldnames(typeof(layout.mesh)))
     samemesh && haskey(placed.axes, :Rec) && _meshaxes(placed.axes.Rec) == _meshaxes(layout.axes.Rec) || throw(
@@ -117,7 +117,7 @@ function _layoutvalues(img::IntensityMap, d::StructuredDomain)
     any(a -> a isa Reactant.AbstractConcreteArray, (baseimage(img), parent(baseimage(img)))) && throw(
         ArgumentError("the map's values are on a device but its domain is on the host; bring the map to the host first, e.g. with `tohost`")
     )
-    return ComradeBase._blockvalues(img, d, zero(eltype(img)))
+    return ComradeBase.partitionvalues(img, d, zero(eltype(img)))
 end
 
 # Maps on a domain span all of its dims, so `_sharding` checks the layout against them.
@@ -135,15 +135,15 @@ function _placepoints(d::StructuredDomain, layout::ShardLayout)
 end
 
 function _place(d::AbstractDualDomain, layout::ShardLayout)
-    vis, vislayout = _blockvisibilities(imgdomain(d), visdomain(d), layout)
+    vis, vislayout = partitionvisibilities(imgdomain(d), visdomain(d), layout)
     d = @set d.imgdomain = _place(imgdomain(d), layout)
     d = @set d.visdomain = _placepoints(vis, vislayout)
     return ComradeBase._placederived(d, vis, layout)
 end
 
 # Image plane dims split over devices that the visibility domain matches through a per-point
-# coordinate block its points, and `Rec` is split over the mesh axes of those dims.
-function _blockvisibilities(img, vis::StructuredDomain, layout::ShardLayout)
+# coordinate partition its points, and `Rec` is split over the mesh axes of those dims.
+function partitionvisibilities(img, vis::StructuredDomain, layout::ShardLayout)
     pdims = filter(DD.otherdims(dims(img), (DD.X, DD.Y))) do pd
         return _nshards(layout, DD.name(pd)) > 1 && !(DD.name(pd) in keys(vis))
     end
@@ -153,12 +153,12 @@ function _blockvisibilities(img, vis::StructuredDomain, layout::ShardLayout)
     )
     recordaxes = mapreduce(pd -> _meshaxes(layout.axes[DD.name(pd)]), (a, b) -> (a..., b...), pdims)
     vislayout = ShardLayout(layout.mesh, merge(layout.axes, (; Rec = recordaxes)))
-    nblocks = map(pd -> _nshards(layout, DD.name(pd)), pdims)
-    return ComradeBase._blockdomain(_onhost(vis), pdims, nblocks), vislayout
+    npartitions = map(pd -> _nshards(layout, DD.name(pd)), pdims)
+    return ComradeBase.partitiondomain(_onhost(vis), pdims, npartitions), vislayout
 end
-_blockvisibilities(img, vis, layout) = vis, layout
+partitionvisibilities(img, vis, layout) = vis, layout
 
-# Blocking reads and rearranges the coordinates on the host.
+# Partitioning reads and rearranges the coordinates on the host.
 function _onhost(d::StructuredDomain)
     cs = map(c -> c isa Reactant.ConcreteRArray ? Array(c) : c, ComradeBase.coords(d))
     return ComradeBase.rebuild(d; coords = cs)
@@ -177,7 +177,7 @@ placedlayout(ex) = throw(ArgumentError("the domain is not sharded; place it with
 function ComradeBase.todevice(x::DD.AbstractDimArray, d::StructuredDomain; pad = zero(eltype(x)))
     _check_runtime()
     layout = placedlayout(ComradeBase.executor(d))
-    vals = Reactant.to_rarray(ComradeBase._blockvalues(x, d, pad); sharding = _sharding(keys(d), layout))
+    vals = Reactant.to_rarray(ComradeBase.partitionvalues(x, d, pad); sharding = _sharding(keys(d), layout))
     return IntensityMap(vals, d, DD.refdims(x), DD.name(x))
 end
 

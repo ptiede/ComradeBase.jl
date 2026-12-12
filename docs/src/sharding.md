@@ -48,7 +48,7 @@ What `todevice` places for each object:
   layout.
 - `RectiGrid`: returned unchanged. Dim lookups always stay on the host.
 - `AbstractDualDomain`: both domains; the layout may name a dim of either one. The
-  visibility domain is blocked when the layout splits image planes that it matches per
+  visibility domain is partitioned when the layout splits image planes that it matches per
   point (see below).
 - `Tuple` or `NamedTuple`: each element, checked against the layout on its own.
 
@@ -148,7 +148,7 @@ collect(lookup(dims(sv), Rec))  # [1, 2, 3, 4, 0, 0, 5, 6, 7, 8, 9, 10]
 
 The first device holds frames 1 and 2 with four points, the second frames 3 and 4 with six,
 so the first range is padded with two slots. The `Rec` lookup holds each slot's original
-point index and `0` for padding. The blocked domain has a `valid` coordinate spanning `Rec`
+point index and `0` for padding. The partitioned domain has a `valid` coordinate spanning `Rec`
 (and any dims an existing `valid` spans). Padding slots have `valid = false`, zero baselines, and a time inside the device's
 first frame, so evaluating them is harmless; leave them out when comparing to data. With two split plane dims, for example `Ti` and an `Fr` matched per point,
 the devices are numbered row-major over the plane dims in the image's order. The points
