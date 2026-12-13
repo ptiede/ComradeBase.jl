@@ -481,7 +481,7 @@ end
             @test Array(gsh) ≈ gun
             @test stored_partitions(gsh, 1) == split_partitions(nx, ndev)
             @test gun ≈ expected_gradient(P)
-            @test_throws "available dimensions are (:X, :Y)" todevice(img, ShardLayout(mesh; Stokes = :d))
+            @test_throws "ShardLayout dimension `Stokes` does not split the IntensityMap; dimensions that do are (:X, :Y)" todevice(img, ShardLayout(mesh; Stokes = :d))
         end
 
         @testset "along Fr of a 4-d map" begin
@@ -510,28 +510,30 @@ end
             )
             vis = visibilitymap(PolTest(1.5), d)
             svis = todevice(vis, ShardLayout(mesh; Fr = :d))
-            @test stored_partitions(dense(svis), 2) == split_partitions(nf, ndev)
+            @test size(dense(svis)) == (6, 2, 1, ndev, 4)
+            @test stored_partitions(dense(svis), 4) == split_partitions(ndev, ndev)
+            @test stored_partitions(dense(svis), 5) == [1:4]
             c = coherencymap(vis, CirBasis())
             test_clean_hlo(repr(@code_hlo coherencymap(svis, CirBasis())))
             test_clean_hlo(repr(@code_hlo stokesmap(todevice(c, ShardLayout(mesh; Fr = :d)), CirBasis())))
             rt = @jit coherencyroundtrip(svis, CirBasis())
-            @test stored_partitions(dense(rt), 2) == split_partitions(nf, ndev)
-            @test stored_partitions(dense(rt), 3) == [1:4]
-            @test Array(dense(rt)) ≈ dense(vis)
+            @test stored_partitions(dense(rt), 4) == split_partitions(ndev, ndev)
+            @test stored_partitions(dense(rt), 5) == [1:4]
+            @test dense(tohost(rt, d)) ≈ dense(vis)
             sc = @jit coherencymap(svis, CirBasis())
             @test sc isa CoherencyMap
-            @test Array(dense(sc)) ≈ dense(c)
-            @test stored_partitions(dense(sc), 2) == split_partitions(nf, ndev)
-            @test stored_partitions(dense(sc), 3) == [1:2]
+            @test dense(tohost(sc, d)) ≈ dense(c)
+            @test stored_partitions(dense(sc), 4) == split_partitions(ndev, ndev)
+            @test stored_partitions(dense(sc), 5) == [1:2]
             # The returned domain coordinates are replicated arrays that come back without a
             # sharding; passing them through a second `@jit` next to sharded arrays throws
             # Reactant's `TODO(#2234)` error (Reactant.jl#3399).
             @test_broken (@jit(stokesmap(sc, CirBasis())); true)
             shc = todevice(c, ShardLayout(mesh; Fr = :d))
             @test shc isa CoherencyMap
-            @test stored_partitions(dense(shc), 2) == split_partitions(nf, ndev)
-            @test stored_partitions(dense(shc), 3) == [1:2]
-            @test_throws "available dimensions are (:Rec, :Fr)" todevice(c, ShardLayout(mesh; Fa = :d))
+            @test stored_partitions(dense(shc), 4) == split_partitions(ndev, ndev)
+            @test stored_partitions(dense(shc), 5) == [1:2]
+            @test_throws "ShardLayout dimension `Fa` does not split the IntensityMap; dimensions that do are (:Ti, :Fr)" todevice(c, ShardLayout(mesh; Fa = :d))
         end
     end
 end

@@ -3,7 +3,7 @@ export StructuredDomain, Rec
 DD.@dim Rec "record"
 
 """
-    StructuredDomain(dims::Tuple; executor=Serial(), header=ComradeBase.NoHeader(), coords...)
+    StructuredDomain(dims::Tuple; executor=Serial(), header=ComradeBase.NoHeader(), refdims=(), coords...)
     StructuredDomain(coords::NamedTuple; executor=Serial(), header=ComradeBase.NoHeader())
 
 A visibility domain made of DimensionalData dims and coordinate arrays that each span a
@@ -21,6 +21,8 @@ given explicitly as `array => (:Rec, :Ti)`, listing dim names in the order they 
 The coordinates `U`, `V`, `W` (baselines in wavelengths), `Ti`, `Fr`, `valid` (a `Bool`
 mask) have a fixed meaning. Any other coordinate is passed through to
 [`domainpoints`](@ref) unchanged.
+
+`refdims` are the dims of the slices the domain was taken from, as in DimensionalData.
 
 The `NamedTuple` form builds the domain `(Rec(n),)` with every coordinate a length-`n`
 vector spanning `Rec`.
@@ -56,13 +58,13 @@ function StructuredDomain(coords::DD.DimStack, executor, header)
     )
 end
 
-function StructuredDomain(dims::Tuple; executor = Serial(), header = NoHeader(), coords...)
+function StructuredDomain(dims::Tuple; executor = Serial(), header = NoHeader(), refdims = (), coords...)
     fdims = _format_structured_dims(dims)
     cs = values(coords)
     ks = keys(cs)
     arrays = NamedTuple{ks}(map(_coord_array, values(cs)))
     layerdims = NamedTuple{ks}(map((k, c) -> _layerdims(k, _coord_span(k, c, fdims), fdims), ks, values(cs)))
-    stack = DD.DimStack(arrays, fdims, (), layerdims, DD.NoMetadata(), map(_ -> DD.NoMetadata(), arrays))
+    stack = DD.DimStack(arrays, fdims, refdims, layerdims, DD.NoMetadata(), map(_ -> DD.NoMetadata(), arrays))
     return StructuredDomain(stack, executor, header)
 end
 

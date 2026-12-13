@@ -220,6 +220,9 @@ using ComradeBase: StructuredDomain, Rec, coordspans, allocate_vismap, allocate_
     end
 end
 
+struct FirstAlone <: ComradeBase.AbstractPartitionScheme end
+ComradeBase.cutranges(::FirstAlone, v, n) = [p == 1 ? (1:1) : (2:length(v)) for p in 1:n]
+
 @testset "Partitioned visibility domains" begin
     ti = frames(Ti, [0.0, 1.0, 2.0, 3.0], [0.9, 1.9, 2.9, 3.9])
     t = [0.1, 0.2, 0.3, 1.5, 2.1, 2.2, 2.3, 2.4, 2.5, 3.5]
@@ -227,134 +230,148 @@ end
     fr = Fr([230.0e9, 345.0e9])
     u = 1.0e6 .* randn(n)
     vis = StructuredDomain((Rec(n), fr); U = u, V = 1.0e6 .* randn(n), Ti = t, ant = collect(1:n))
-    lookupof(d) = parent(DD.lookup(first(dims(d))))
+    balanced = ComradeBase.BalancedPartition()
+    byplanes(d, pd, k) = ComradeBase.partitiondomain(d, (Ti = k, Fr = 1), (Ti = ComradeBase.PlanePartition(pd), Fr = balanced))
+    bydata(d, k) = ComradeBase.partitiondomain(d, (Ti = k, Fr = 1), (Ti = balanced, Fr = balanced))
+    cuts(d, P) = parent(DD.lookup(DD.dims(dims(d), P)))
 
     @testset "uneven partitions" begin
-        b = ComradeBase.partitiondomain(vis, (ti,), (2,))
-        @test lookupof(b) == [1, 2, 3, 4, 0, 0, 5, 6, 7, 8, 9, 10]
-        @test b.valid == (lookupof(b) .!= 0)
-        @test coordspans(b).valid == (:Rec,)
-        @test b.U == [u[1:4]; 0.0; 0.0; u[5:10]]
-        @test b.Ti[5:6] == [0.45, 0.45]
-        @test frameindex(ti, b.Ti) == [1, 1, 1, 2, 1, 1, 3, 3, 3, 3, 3, 4]
-        @test b.ant == [1, 2, 3, 4, 4, 4, 5, 6, 7, 8, 9, 10]
+        b = byplanes(vis, ti, 2)
+        @test keys(b) == (:Rec, :Fr, :PT, :PF)
+        @test size(b) == (6, 2, 2, 1)
+        @test cuts(b, ComradeBase.PT) == [1:4, 5:10]
+        @test cuts(b, ComradeBase.PF) == [1:2]
         @test dims(b)[2] == fr
-        @test b.U[lookupof(b) .!= 0] == vis.U
+        @test coordspans(b).U == (:Rec, :PT)
+        @test coordspans(b).valid == (:Rec, :Fr, :PT, :PF)
+        @test b.valid[:, 1, :, 1] == [i <= (p == 1 ? 4 : 6) for i in 1:6, p in 1:2]
+        @test b.valid[:, 1, :, :] == b.valid[:, 2, :, :]
+        @test b.U == [[u[1:4]; 0.0; 0.0] u[5:10]]
+        @test b.Ti[5:6, 1] == [0.45, 0.45]
+        @test frameindex(ti, vec(b.Ti)) == [1, 1, 1, 2, 1, 1, 3, 3, 3, 3, 3, 4]
+        @test b.ant == [[1, 2, 3, 4, 1, 1] 5:10]
     end
 
     @testset "a plane-sliced domain keeps its plane" begin
         s = axisdims(IntensityMap(zeros(n, 2), vis)[Fr = 2])
-        b = ComradeBase.partitiondomain(s, (ti,), (2,))
+        b = byplanes(s, ti, 2)
         @test DD.refdims(b) == DD.refdims(s)
         @test all(p -> p.Fr == fr[2], domainpoints(b))
     end
 
     @testset "an empty partition and an existing valid mask" begin
-        late = StructuredDomain((Rec(n), fr); U = u, V = u, Ti = t .+ 2.0 .* (t .< 2), valid = (1:n) .!= 3)
-        b = ComradeBase.partitiondomain(late, (frames(Ti, 0:6.0),), (3,))
-        @test lookupof(b) == [zeros(Int, 10); 1:10; zeros(Int, 10)]
-        @test b.valid == [falses(10); (1:n) .!= 3; falses(10)]
-        @test b.Ti[[1:10; 21:30]] == [fill(0.5, 10); fill(4.5, 10)]
+        late = StructuredDomain((Rec(n), fr); U = u, V = u, Ti = sort(t .+ 2.0 .* (t .< 2)), valid = (1:n) .!= 3)
+        b = byplanes(late, frames(Ti, 0:6.0), 3)
+        @test cuts(b, ComradeBase.PT) == [1:0, 1:10, 11:10]
+        @test b.valid[:, 1, :, 1] == [falses(10) ((1:n) .!= 3) falses(10)]
+        @test b.Ti[:, [1, 3]] == [fill(0.5, 10) fill(4.5, 10)]
         perfr = StructuredDomain((Rec(n), fr); U = u, V = u, Ti = t, valid = [true, false] => (:Fr,))
-        bf = ComradeBase.partitiondomain(perfr, (ti,), (2,))
-        @test coordspans(bf).valid == (:Rec, :Fr)
-        @test bf.valid == (lookupof(bf) .!= 0) .& [true false]
-    end
-
-    @testset "points in any order" begin
-        rev = axisdims(IntensityMap(zeros(n, 2), vis)[Rec(n:-1:1)])
-        b = ComradeBase.partitiondomain(rev, (ti,), (2,))
-        @test lookupof(b) == [4, 3, 2, 1, 0, 0, 10, 9, 8, 7, 6, 5]
-        @test b.Ti[lookupof(b) .!= 0] == t[[4, 3, 2, 1, 10, 9, 8, 7, 6, 5]]
-        x = IntensityMap(randn(n, 2), vis)
-        @test ComradeBase.partitionvalues(x[Rec(n:-1:1)], b, 0.0) == ComradeBase.partitionvalues(x, b, 0.0)
-        @test ComradeBase.partitionvalues(x, b, 0.0)[1, :] == baseimage(x)[4, :]
+        bf = byplanes(perfr, ti, 2)
+        @test coordspans(bf).valid == (:Rec, :Fr, :PT, :PF)
+        @test bf.valid[:, :, 1, 1] == [i <= 4 && j == 1 for i in 1:6, j in 1:2]
     end
 
     @testset "padding stays in its partition's first plane" begin
         tend = Ti(DD.Lookups.Sampled([1.0, 2.0]; span = DD.Lookups.Regular(1.0), sampling = DD.Lookups.Intervals(DD.Lookups.End()), order = DD.Lookups.ForwardOrdered()))
-        b = ComradeBase.partitiondomain(StructuredDomain((; U = randn(3), V = randn(3), Ti = [0.2, 1.5, 1.7])), (tend,), (2,))
-        @test lookupof(b) == [1, 0, 2, 3]
-        @test b.Ti[2] == 0.5
-        @test frameindex(tend, b.Ti) == [1, 1, 2, 2]
+        b = byplanes(StructuredDomain((; U = randn(3), V = randn(3), Ti = [0.2, 1.5, 1.7])), tend, 2)
+        @test cuts(b, ComradeBase.PT) == [1:1, 2:3]
+        @test b.Ti[2, 1] == 0.5
+        @test frameindex(tend, vec(b.Ti)) == [1, 1, 2, 2]
     end
 
-    @testset "two split plane dims" begin
+    @testset "split Ti and Fr" begin
+        b = ComradeBase.partitiondomain(vis, (Ti = 2, Fr = 2), (Ti = ComradeBase.PlanePartition(ti), Fr = ComradeBase.PlanePartition(fr)))
+        @test size(b) == (6, 1, 2, 2)
+        @test cuts(b, ComradeBase.PF) == [1:1, 2:2]
+        @test coordspans(b).Fr == (:Fr, :PF)
+        @test b.Fr == [230.0e9 345.0e9]
+        @test domainpoints(b)[1, 1, 2, 2].Fr == 345.0e9
         f = [230.0e9, 345.0e9, 230.0e9, 230.0e9, 345.0e9, 345.0e9, 230.0e9, 345.0e9, 230.0e9, 345.0e9]
         dfr = StructuredDomain((Rec(n),); U = randn(n), V = randn(n), Ti = t, Fr = f)
-        p = sortperm(collect(zip(cld.(frameindex(ti, t), 2), f)))
-        ds = StructuredDomain((Rec(n),); U = randn(n), V = randn(n), Ti = t[p], Fr = f[p])
-        b = ComradeBase.partitiondomain(ds, (ti, fr), (2, 2))
-        @test lookupof(b) == [1, 2, 3, 0, 4, 0, 0, 0, 5, 6, 0, 0, 7, 8, 9, 10]
-        @test b.Fr[[4, 6, 11]] == [230.0e9, 345.0e9, 230.0e9]
-        @test b.Ti[[4, 6, 11]] == [0.45, 0.45, 2.45]
-        bu = ComradeBase.partitiondomain(dfr, (ti, fr), (2, 2))
-        @test lookupof(bu) == map(s -> s == 0 ? 0 : p[s], lookupof(b))
-        real = lookupof(bu) .!= 0
-        @test bu.Ti[real] == t[lookupof(bu)[real]]
-        @test bu.Fr[real] == f[lookupof(bu)[real]]
-        @test bu.U[real] == dfr.U[lookupof(bu)[real]]
+        @test_throws "`Ti` and `Fr` both split the visibility domain's records over devices" ComradeBase.partitiondomain(dfr, (Ti = 2, Fr = 2), (Ti = ComradeBase.PlanePartition(ti), Fr = ComradeBase.PlanePartition(fr)))
     end
 
     @testset "time stamps kept together along Rec" begin
         ts = [0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 2.0, 3.0, 3.0]
         d = StructuredDomain((Rec(n), fr); U = u, V = u, Ti = ts)
-        @test lookupof(ComradeBase.partitiondomain(d, 2)) == 1:10
-        b = ComradeBase.partitiondomain(d, 3)
-        @test lookupof(b) == [1, 2, 3, 0, 0, 4, 5, 6, 7, 8, 9, 10, 0, 0, 0]
-        @test b.valid == (lookupof(b) .!= 0)
-        @test b.U[[4, 5, 13, 14, 15]] == zeros(5)
-        @test b.Ti == [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+        @test cuts(bydata(d, 2), ComradeBase.PT) == [1:5, 6:10]
+        b = bydata(d, 3)
+        @test cuts(b, ComradeBase.PT) == [1:3, 4:8, 9:10]
+        @test b.valid[:, 1, :, 1] == [i <= length(r) for i in 1:5, r in cuts(b, ComradeBase.PT)]
+        @test b.U[[4, 5], 1] == zeros(2) && b.U[3:5, 3] == zeros(3)
+        @test b.Ti == [fill(0.0, 5) [1.0, 1.0, 2.0, 2.0, 2.0] [3.0, 3.0, 0.0, 0.0, 0.0]]
         @test dims(b)[2] == fr
-        rev = axisdims(IntensityMap(zeros(n, 2), d)[Rec(n:-1:1)])
-        @test lookupof(ComradeBase.partitiondomain(rev, 2)) == [5, 4, 3, 2, 1, 10, 9, 8, 7, 6]
-        @test lookupof(ComradeBase.partitiondomain(StructuredDomain((; U = u, V = u)), 4)) == [1, 2, 0, 3, 4, 5, 6, 7, 0, 8, 9, 10]
+        @test cuts(bydata(StructuredDomain((; U = u, V = u)), 4), ComradeBase.PT) == [1:2, 3:5, 6:7, 8:10]
         dnf = StructuredDomain((Rec(n), fr); U = randn(n, 2), V = randn(n, 2), Ti = repeat(ts, 1, 2))
-        @test_throws "`Ti` coordinate must span only `Rec`, got (:Rec, :Fr)" ComradeBase.partitiondomain(dnf, 2)
-        @test_throws "`Rec` lookup contains 0" ComradeBase.partitiondomain(b, 2)
-        @test_throws "`Rec` lookup repeats values" ComradeBase.partitiondomain(StructuredDomain((Rec([1, 1, 2]),); U = u[1:3], V = u[1:3], Ti = ts[1:3]), 2)
+        @test_throws "`Ti` coordinate to span only `Rec`, got (:Rec, :Fr)" bydata(dnf, 2)
     end
 
     @testset "fewer stamps than partitions" begin
         one = StructuredDomain((; U = u[1:6], V = u[1:6], Ti = fill(1.0, 6)))
-        b = ComradeBase.partitiondomain(one, 3)
-        @test lookupof(b) == [zeros(Int, 6); 1:6; zeros(Int, 6)]
-        @test b.valid == (lookupof(b) .!= 0)
-        @test b.U == [zeros(6); u[1:6]; zeros(6)]
-        @test b.Ti == fill(1.0, 18)
+        b = bydata(one, 3)
+        @test cuts(b, ComradeBase.PT) == [1:0, 1:6, 7:6]
+        @test b.valid[:, :, 1] == [falses(6) trues(6) falses(6)]
+        @test b.U[:, :, 1] == [zeros(6) u[1:6] zeros(6)]
+        @test b.Ti == fill(1.0, 6, 3, 1)
     end
 
     @testset "errors" begin
-        @test_throws "no `Ti` coordinate" ComradeBase.partitiondomain(StructuredDomain((; U = u, V = u)), (ti,), (2,))
+        @test_throws "no `Ti` coordinate" byplanes(StructuredDomain((; U = u, V = u)), ti, 2)
         dnf = StructuredDomain((Rec(n), fr); U = randn(n, 2), V = randn(n, 2), Ti = repeat(t, 1, 2))
-        @test_throws "coordinate must span only `Rec`, got (:Rec, :Fr)" ComradeBase.partitiondomain(dnf, (ti,), (2,))
-        @test_throws "4 planes, which do not split evenly over its 3 shards" ComradeBase.partitiondomain(vis, (ti,), (3,))
-        @test_throws "match no plane" ComradeBase.partitiondomain(StructuredDomain((; U = u, V = u, Ti = t .+ 10)), (ti,), (2,))
-        @test_throws "`Rec` lookup contains 0" ComradeBase.partitiondomain(StructuredDomain((Rec(0:(n - 1)),); U = u, V = u, Ti = t), (ti,), (2,))
+        @test_throws "coordinate to span only `Rec`, got (:Rec, :Fr)" byplanes(dnf, ti, 2)
+        @test_throws "4 planes, which do not split evenly over its 3 partitions" byplanes(vis, ti, 3)
+        @test_throws "match no plane" byplanes(StructuredDomain((; U = u, V = u, Ti = t .+ 10)), ti, 2)
+        shifted = axisdims(IntensityMap(zeros(n, 2), vis)[Rec([n; 1:(n - 1)])])
+        @test_throws "`PlanePartition` needs the values it cuts and the image's `Ti` planes in increasing or decreasing order" byplanes(shifted, ti, 2)
+        @test_throws "`BalancedPartition` needs the values it cuts in increasing or decreasing order" bydata(shifted, 2)
+        @test_throws "not laid out in partitions" ComradeBase.tohost(IntensityMap(zeros(n, 2), vis), vis)
+        other = StructuredDomain((Rec(n), Fr([1.0, 2.0])); U = u, V = u)
+        @test_throws "are not the dims the domain was placed from" ComradeBase.partitionvalues(IntensityMap(zeros(n, 2), other), byplanes(vis, ti, 2), 0.0)
+        planes = ComradeBase.PlanePartition(ti)
+        @test isnothing(ComradeBase.checkcuts(byplanes(vis, ti, 2), :Ti, :PT, planes, 2))
+        @test isnothing(ComradeBase.checkcuts(bydata(vis, 2), :Ti, :PT, balanced, 2))
+        @test_throws "`Ti` partitions are not those of `PlanePartition`" ComradeBase.checkcuts(bydata(vis, 2), :Ti, :PT, planes, 2)
+        @test_throws "`Ti` partitions are not those of `PlanePartition`" ComradeBase.checkcuts(byplanes(vis, ti, 2), :Ti, :PT, planes, 4)
+    end
+
+    @testset "a scheme of one's own" begin
+        b = ComradeBase.partitiondomain(vis, (Ti = 2, Fr = 1), (Ti = FirstAlone(), Fr = balanced))
+        @test cuts(b, ComradeBase.PT) == [1:1, 2:n]
+        @test b.Ti[2:end, 1] == fill(first(t), n - 2)
+        @test_throws "are not 3 ranges that cover the $n entries once" ComradeBase.partitiondomain(vis, (Ti = 3, Fr = 1), (Ti = FirstAlone(), Fr = balanced))
+        @test_throws "`FirstAlone` cuts `Ti` by its values, but the visibility domain has no `Ti` coordinate" ComradeBase.partitiondomain(StructuredDomain((; U = u, V = u)), (Ti = 2, Fr = 1), (Ti = FirstAlone(), Fr = balanced))
+    end
+
+    @testset "decreasing order" begin
+        rev = axisdims(IntensityMap(zeros(n, 2), vis)[Rec(n:-1:1)])
+        flip(r) = (n + 1 - last(r)):(n + 1 - first(r))
+        @test cuts(byplanes(rev, ti, 2), ComradeBase.PT) == map(flip, cuts(byplanes(vis, ti, 2), ComradeBase.PT))
+        @test cuts(bydata(rev, 2), ComradeBase.PT) == reverse(map(flip, cuts(bydata(vis, 2), ComradeBase.PT)))
+        x = IntensityMap(randn(n, 2), rev)
+        b = byplanes(rev, ti, 2)
+        @test baseimage(ComradeBase.tohost(IntensityMap(ComradeBase.partitionvalues(x, b, 0.0), b), rev)) == baseimage(x)
+        dec = StructuredDomain((Rec(n), Fr([345.0e9, 230.0e9])); U = u, V = u)
+        @test cuts(ComradeBase.partitiondomain(dec, (Ti = 1, Fr = 2), (Ti = balanced, Fr = balanced)), ComradeBase.PF) == [1:1, 2:2]
     end
 
     @testset "carrying maps over and back" begin
-        b = ComradeBase.partitiondomain(vis, (ti,), (2,))
+        b = byplanes(vis, ti, 2)
         x = IntensityMap(randn(ComplexF64, n, 2), vis)
         y = IntensityMap(ComradeBase.partitionvalues(x, b, 0.0im), b)
-        @test baseimage(y)[5:6, :] == zeros(2, 2)
-        back = y[Rec(DD.Where(!=(0)))]
+        @test baseimage(y)[5:6, :, 1, 1] == zeros(2, 2)
+        back = tohost(y, vis)
+        @test axisdims(back) === vis
         @test baseimage(back) == baseimage(x)
-        @test axisdims(back).U == u
-        @test axisdims(back).Ti == t
-        @test all(axisdims(back).valid)
 
         c = IntensityMap(FieldDimArray{SMatrix{2, 2}}(rand(ComplexF64, n, 2, 2, 2)), vis)
         yc = IntensityMap(ComradeBase.partitionvalues(c, b, zero(eltype(c))), b)
         @test yc isa CoherencyMap
-        @test parent(baseimage(yc))[[1:4; 7:12], :, :, :] == parent(baseimage(c))
-        @test iszero(parent(baseimage(yc))[5:6, :, :, :])
-        @test parent(baseimage(yc[Rec(DD.Where(!=(0)))])) == parent(baseimage(c))
-        @test y[Rec(DD.At(5))] == x[Rec(5)]
+        @test parent(baseimage(yc))[1:4, :, 1, 1, :, :] == parent(baseimage(c))[1:4, :, :, :]
+        @test iszero(parent(baseimage(yc))[5:6, :, 1, 1, :, :])
+        @test parent(baseimage(tohost(yc, vis))) == parent(baseimage(c))
 
-        @test y[Rec(DD.At(lookupof(vis)))] == y[Rec(DD.Where(!=(0)))]
-        @test_throws "must hold each of the domain's `Rec` values" ComradeBase.partitionvalues(x[Rec(1:5)], b, 0.0im)
-        @test_throws "must hold each of the domain's `Rec` values" ComradeBase.partitionvalues(x[Rec([1:9; 9])], b, 0.0im)
+        @test_throws "the domain was placed from 10 entries along `Rec` and 2 along `Fr`, but the map has size (5, 2)" ComradeBase.partitionvalues(x[Rec(1:5)], b, 0.0im)
         @test_throws DimensionMismatch ComradeBase.partitionvalues(IntensityMap(randn(n), StructuredDomain((; U = u, V = u))), b, 0.0)
+        @test_throws DimensionMismatch tohost(y, StructuredDomain((; U = u, V = u)))
     end
 end

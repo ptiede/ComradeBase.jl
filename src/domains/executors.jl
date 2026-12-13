@@ -62,12 +62,34 @@ end
 ShardLayout(mesh, axes::NamedTuple) = ShardLayout{typeof(mesh), typeof(axes)}(mesh, axes)
 ShardLayout(mesh; axes...) = ShardLayout(mesh, NamedTuple(axes))
 
+"""
+    meshaxes(layout::ShardLayout, key::Symbol)
+
+Return the tuple of mesh axes that `layout` splits the dim `key` over; empty when it does not
+split `key`.
+"""
+meshaxes(layout::ShardLayout, key::Symbol) = haskey(layout.axes, key) ? _meshtuple(layout.axes[key]) : ()
+_meshtuple(v::Symbol) = (v,)
+_meshtuple(v::Tuple) = v
+
+"""
+    npartitions(layout::ShardLayout, key::Symbol)
+
+Return the number of partitions `layout` splits the dim `key` into: the product of the sizes
+of its mesh axes, 1 when it does not split `key`.
+"""
+function npartitions(layout::ShardLayout, key::Symbol)
+    mesh = layout.mesh
+    return prod(a -> mesh.axis_sizes[findfirst(==(a), mesh.axis_names)], meshaxes(layout, key); init = 1)
+end
+
 _ismeshaxes(::Symbol) = true
 _ismeshaxes(v::Tuple) = !isempty(v) && all(x -> x isa Symbol, v)
 _ismeshaxes(_) = false
 
+
 """
-    todevice(x, layout::ShardLayout)
+    todevice(x, layout::ShardLayout; partition = (;))
     todevice(x::AbstractDimArray, d::StructuredDomain; pad = zero(eltype(x)))
     todevice(x::IntensityMap, g::RectiGrid)
     todevice(x, sharding::Reactant.Sharding.AbstractSharding)
@@ -76,38 +98,25 @@ Return a copy of `x` whose arrays are placed on the device mesh, split along the
 named in `layout` and replicated along the rest. Dim lookups stay on the host.
 
 With a `ShardLayout`, `x` is an `IntensityMap`, a `RectiGrid`, a `StructuredDomain`, an
-`AbstractDualDomain`, or a `Tuple` or `NamedTuple` of these, which is sharded element by
-element. Every dimension named in `layout` must be a dimension of `x` (of either domain, for
-a dual domain); for a collection, of every element.
+`AbstractDualDomain`, or a `Tuple` or `NamedTuple` of these. Every dimension named in
+`layout` must split `x`: the dims of a `RectiGrid` split it, and `Ti` and `Fr` split a
+`StructuredDomain`.
 
-- `IntensityMap`: its values, and its domain.
-- `StructuredDomain`: each coordinate along the dims it spans; the executor becomes
-  `ReactantEx(layout)`.
-- `RectiGrid`: the executor becomes `ReactantEx(layout)`; the dims stay on the host.
-- `AbstractDualDomain`: both domains, rebuilt with `Accessors.@set` on the fields
-  `imgdomain` and `visdomain`. Dual domains that hold more device data add a method to
-  `ComradeBase._placederived`.
+A `RectiGrid` keeps its dims and holds the layout in its executor, `ReactantEx(layout)`. A
+`StructuredDomain` is laid out in partitions, one per device along `Ti` and along `Fr`: the
+placed domain has the host dims followed by the partition dims `PT` and
+`PF`, whose lookups hold each partition's range of host entries, and shorter
+partitions are padded, with the `valid` coordinate `false` in padding. The `partition` keyword
+gives an [`AbstractPartitionScheme`](@ref) for `Ti`, `Fr` or both, which sets where that key
+cuts. Without one, a key follows the image's planes ([`PlanePartition`](@ref)) in a dual
+domain whose image the layout splits along it, and is balanced
+([`BalancedPartition`](@ref)) otherwise. The manual's sharding page describes the layout in
+full.
 
-When the layout splits `Rec`, or an image plane dim such as `Ti` that the visibility domain
-matches through a per-point coordinate rather than a dim, the points of a `StructuredDomain`
-(alone, under an `IntensityMap`, or in a dual domain) are grouped into one partition per device:
-
-- a `Rec` split groups whole time stamps (equal `Ti`; without `Ti`, consecutive points), with
-  partition sizes equal to within one stamp;
-- a plane split groups the points of each device's planes (see [`frameindex`](@ref)), and
-  `Rec` is split over the plane dims' mesh axes in the image's dim order.
-
-Each partition is a contiguous range of `Rec`, padded to the longest partition, and keeps its points'
-order; the visibility domain's executor records the layout. The `Rec` lookup holds each slot's
-original `Rec` value and `0` for padding. Padding slots have zero baselines and
-`valid = false`, copy their partition's last point otherwise, and for a plane split lie in the
-device's first plane. A domain already placed with the same mesh and `Rec` split keeps its
-points, even if the requested split would group them differently.
-
-The second form places `x`, an `IntensityMap` or other `AbstractDimArray` over the dims of
-`d` before sharding, the way `d` is laid out: padding slots, filled with `pad`, are inserted
-where `d` has them, and the values are split by the layout of `d`'s executor. Values are
-matched to slots by `Rec`. [`tohost`](@ref) returns the placed map to the host domain.
+The second form places `x`, an `IntensityMap` or other `AbstractDimArray` over the host dims
+`d` was laid out from, the way `d` is laid out: padding, filled with `pad`, is inserted where
+`d` has it, and the values are split by the layout of `d`'s executor. [`tohost`](@ref)
+returns the placed map to the host domain.
 
 The third form places the map `x`, defined on a grid with the dims of `g`, the way `g` is
 laid out.
@@ -129,8 +138,8 @@ Return `x`, a value laid out on the devices like `placed`, as host arrays in the
 had before `todevice` placed it. Packages whose `todevice(x, placed)` gives values a device
 layout of their own add methods.
 
-The second form returns `x`, a map on a domain placed from `d`, as a map on `d`: padding
-slots are dropped and the values follow `d`'s `Rec` order. The third form returns `x`, a
+The second form returns `x`, a map on a domain placed from `d`, as a map on `d`: padding is
+dropped and the partitions are joined in host order. The third form returns `x`, a
 map on a grid placed from `g`, as a map on `g`.
 """
 function tohost end
