@@ -295,12 +295,14 @@ function partitionvalues(x::DD.AbstractDimArray, d::StructuredDomain, pad)
     return cutpad(records, fd, fr, fill(pad, length(fr)))
 end
 
-# For each entry of a host array with dims `dims`, its linear index in an array laid out on the
+# For each entry of a host array with dims `dims`, its index in an array laid out on the
 # partitioned domain `d`.
 function placedindex(dims, d::StructuredDomain)
-    host = collect(LinearIndices(map(length, dims)))
-    value = vec(partitionvalues(DD.DimArray(host, dims), d, 0))
-    placed = findall(!iszero, value)
-    host[value[placed]] = placed
-    return host
+    host = LinearIndices(map(length, dims))
+    value = partitionvalues(DD.DimArray(collect(host), dims), d, 0)
+    placed = similar(host, CartesianIndex{ndims(value)})
+    for I in CartesianIndices(value)
+        iszero(value[I]) || (placed[value[I]] = I)
+    end
+    return placed
 end

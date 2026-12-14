@@ -32,6 +32,17 @@ ComradeBase.placement(ex) = throw(ArgumentError("the domain is not placed; place
 ComradeBase.replicated(layout::ShardLayout) = Reactant.Sharding.Replicated(layout.mesh)
 ComradeBase.replicated(sh::AnySharding) = sh
 
+function ComradeBase.perpartition(f, arrays::AnyTracedRArray...)
+    lead = map(arrays) do x
+        n = ndims(x)
+        Reactant.Ops.transpose(Reactant.materialize_traced_array(x), [n - 1, n, (1:(n - 2))...])
+    end
+    # `Ops.batch` takes the parent of a lazy wrapper such as the result of `dropdims`.
+    dense(xs...) = Reactant.materialize_traced_array(f(xs...))
+    out = only(Reactant.Ops.batch(dense, TracedRArray[lead...], collect(Int64, size(lead[1])[1:2])))
+    return Reactant.Ops.transpose(out, [(3:ndims(out))..., 1, 2])
+end
+
 ComradeBase.npartitions(::AnySharding, ::Symbol) = 1
 ComradeBase.meshaxes(::AnySharding, ::Symbol) = ()
 

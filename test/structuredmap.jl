@@ -370,9 +370,9 @@ ComradeBase.cutranges(::FirstAlone, v, n) = [p == 1 ? (1:1) : (2:length(v)) for 
         @test iszero(parent(baseimage(yc))[5:6, :, 1, 1, :, :])
         @test parent(baseimage(tohost(yc, vis))) == parent(baseimage(c))
 
-        @test vec(baseimage(y))[ComradeBase.placedindex(dims(vis), b)] == baseimage(x)
+        @test baseimage(y)[ComradeBase.placedindex(dims(vis), b)] == baseimage(x)
         b2 = ComradeBase.partitiondomain(vis, (Ti = 2, Fr = 2), (Ti = balanced, Fr = balanced))
-        @test vec(ComradeBase.partitionvalues(x, b2, 0.0im))[ComradeBase.placedindex(dims(vis), b2)] == baseimage(x)
+        @test ComradeBase.partitionvalues(x, b2, 0.0im)[ComradeBase.placedindex(dims(vis), b2)] == baseimage(x)
 
         @test_throws "the domain was placed from 10 entries along `Rec` and 2 along `Fr`, but the map has size (5, 2)" ComradeBase.partitionvalues(x[Rec(1:5)], b, 0.0im)
         @test_throws DimensionMismatch ComradeBase.partitionvalues(IntensityMap(randn(n), StructuredDomain((; U = u, V = u))), b, 0.0)

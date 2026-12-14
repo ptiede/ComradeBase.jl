@@ -60,6 +60,17 @@ Return the Reactant sharding that holds an array whole on every device of `place
 function replicated end
 
 """
+    perpartition(f, arrays...)
+
+Return `f` applied to each partition of `arrays`, traced arrays whose last two dims are the
+partition dims `(PT, PF)`: `f` takes one partition of each array, without the partition dims,
+and returns one array, and the results are joined along two trailing partition dims. Each
+device evaluates the partitions it holds, so `f` can index its arguments with ordinary,
+partition-local indices. Arrays that `f` captures are copied once per partition.
+"""
+function perpartition end
+
+"""
     ShardLayout(mesh; axes...)
 
 Describes how to place an object on a device `mesh`. Each keyword maps a dimension name of

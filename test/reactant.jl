@@ -625,6 +625,21 @@ end
             @test !occursin("all-gather", repr(@code_xla shardy_passes = :to_mhlo_shardings grad!(dGs, Gs, idxr)))
         end
 
+        @testset "perpartition reads with partition-local indices" begin
+            mesh22 = Reactant.Sharding.Mesh(reshape(Reactant.devices(), 2, 2), (:t, :f))
+            A = randn(ComplexF64, 7, 3, 2, 2)
+            idx = rand(1:7, 5, 2, 2)
+            Ad = Reactant.to_rarray(A; sharding = Reactant.Sharding.DimsSharding(mesh22, (3, 4), (:t, :f)))
+            idxd = Reactant.to_rarray(idx; sharding = Reactant.Sharding.DimsSharding(mesh22, (2, 3), (:t, :f)))
+            # `dropdims` returns a lazy wrapper, which the result must not keep.
+            rows(A, idx) = ComradeBase.perpartition((a, i) -> dropdims(sum(a[i, :]; dims = 2); dims = 2), A, idx)
+            out = @jit rows(Ad, idxd)
+            @test Array(out) ≈ [sum(A[idx[r, t, f], :, t, f]) for r in 1:5, t in 1:2, f in 1:2]
+            @test stored_partitions(out, 2) == split_partitions(2, 2)
+            xla = repr(@code_xla rows(Ad, idxd))
+            @test !any(occursin(xla), ("all-gather", "all-reduce", "collective-permute", "all-to-all"))
+        end
+
         @testset "Raw sharding of an IntensityMap records the sharding in the grid" begin
             sh = Reactant.Sharding.DimsSharding(mesh, (1,), (:d,))
             simg = todevice(img0, sh)
