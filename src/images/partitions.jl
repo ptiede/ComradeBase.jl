@@ -294,3 +294,13 @@ function partitionvalues(x::DD.AbstractDimArray, d::StructuredDomain, pad)
     records = cutpad(parent(x), td, tr, fill(pad, length(tr)))
     return cutpad(records, fd, fr, fill(pad, length(fr)))
 end
+
+# For each entry of a host array with dims `dims`, its linear index in an array laid out on the
+# partitioned domain `d`. With a Reactant sharding in place of `d` arrays keep the host order.
+function placedindex(dims, d::StructuredDomain)
+    host = collect(LinearIndices(map(length, dims)))
+    value = vec(partitionvalues(DD.DimArray(host, dims), d, 0))
+    placed = findall(!iszero, value)
+    host[value[placed]] = placed
+    return host
+end

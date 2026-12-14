@@ -183,6 +183,8 @@ function ComradeBase.todevice(x::DD.AbstractDimArray, d::StructuredDomain; pad =
     return IntensityMap(vals, d, DD.refdims(x), DD.name(x))
 end
 
+ComradeBase.placedindex(dims, ::Reactant.Sharding.AbstractSharding) = LinearIndices(map(length, dims))
+
 function ComradeBase.todevice(x::ComradeBase.RectiMap, g::AbstractRectiGrid)
     _check_runtime()
     layout = placedlayout(ComradeBase.executor(g))
