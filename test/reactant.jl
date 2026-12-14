@@ -240,6 +240,8 @@ end
     @test Array(baseimage(nos)) == baseimage(img0)
     dnos = todevice(StructuredDomain((; U = randn(4), V = randn(4))), Reactant.Sharding.NoSharding())
     @test ComradeBase.coords(dnos).U isa Reactant.ConcreteRArray
+    @test keys(dnos) == (:Rec, :PT, :PF) && size(dnos) == (4, 1, 1)
+    @test ComradeBase.placement(executor(dnos)) === Reactant.Sharding.NoSharding()
 
     if ndev == 1
         @warn "Multi-device sharding tests skipped: start Julia with XLA_FLAGS=--xla_force_host_platform_device_count=4"
@@ -276,7 +278,7 @@ end
             back = tohost(simg2, axisdims(img))
             @test axisdims(back) === axisdims(img)
             @test baseimage(back) == baseimage(img2)
-            @test_throws "the domain is not sharded" todevice(img2, axisdims(img))
+            @test_throws "the domain is not placed" todevice(img2, axisdims(img))
             @test_throws "the map's dims must equal the grid's dims" todevice(IntensityMap(rand(nx, 6), spatialgrid(5.0, 5.0, nx, 6)), sg)
             f(a) = baseimage(a) .* 2 .+ sum(baseimage(a))
             @test Array(@jit(f(simg))) ≈ f(img)
@@ -332,19 +334,21 @@ end
             dvis = StructuredDomain((; U, V))
             m = BlobTest(4.0)
             mr = Reactant.to_rarray(m)
-            sdvis = todevice(dvis, Reactant.Sharding.DimsSharding(mesh, (1,), (:d,)))
-            @test executor(sdvis) === ReactantEx()
+            sh = Reactant.Sharding.DimsSharding(mesh, (1,), (:d,))
+            sdvis = todevice(dvis, sh)
+            @test ComradeBase.placement(executor(sdvis)) === sh
+            @test size(sdvis) == (nvis, 1, 1)
             vis = @jit(visibilitymap(mr, sdvis))
-            @test Array(baseimage(vis)) ≈ baseimage(visibilitymap(m, dvis))
+            @test baseimage(tohost(IntensityMap(Array(baseimage(vis)), sdvis), dvis)) ≈ baseimage(visibilitymap(m, dvis))
             @test stored_partitions(ComradeBase.coords(sdvis).U, 1) == split_partitions(nvis, ndev)
             @test stored_partitions(baseimage(vis), 1) == split_partitions(nvis, ndev)
             test_clean_hlo(repr(@code_hlo visibilitymap(mr, sdvis)))
             mp = PolTest(1.5)
             mpr = @jit PolTest(ConcreteRNumber(mp.size))
             vp = @jit(visibilitymap(mpr, sdvis))
-            @test Array(parent(baseimage(vp))) ≈ parent(baseimage(visibilitymap(mp, dvis)))
+            @test reshape(Array(parent(baseimage(vp))), nvis, 4) ≈ parent(baseimage(visibilitymap(mp, dvis)))
             @test stored_partitions(parent(baseimage(vp)), 1) == split_partitions(nvis, ndev)
-            @test stored_partitions(parent(baseimage(vp)), 2) == [1:4]
+            @test stored_partitions(parent(baseimage(vp)), 4) == [1:4]
             test_clean_hlo(repr(@code_hlo visibilitymap(mpr, sdvis)))
         end
 
@@ -548,8 +552,8 @@ end
                 @test !occursin(op, hlo)
             end
 
-            @test_throws "the domain is not sharded" todevice(data, vis)
-            @test_throws "the domain is not sharded" todevice(data, Reactant.to_rarray(vis))
+            @test_throws "the domain is not placed" todevice(data, vis)
+            @test_throws "the domain is not placed" todevice(data, Reactant.to_rarray(vis))
             sdr = visdomain(todevice(DualDomain(g, Reactant.to_rarray(vis)), ShardLayout(mesh; Ti = :d)))
             @test dims(sdr) == dims(sv)
             @test Array(ComradeBase.coords(sdr).U) == Array(ComradeBase.coords(sv).U)
@@ -621,9 +625,11 @@ end
             @test !occursin("all-gather", repr(@code_xla shardy_passes = :to_mhlo_shardings grad!(dGs, Gs, idxr)))
         end
 
-        @testset "Raw sharding of an IntensityMap keeps the grid on the host" begin
-            simg = todevice(img0, Reactant.Sharding.DimsSharding(mesh, (1,), (:d,)))
-            @test axisdims(simg) === axisdims(img0)
+        @testset "Raw sharding of an IntensityMap records the sharding in the grid" begin
+            sh = Reactant.Sharding.DimsSharding(mesh, (1,), (:d,))
+            simg = todevice(img0, sh)
+            @test dims(axisdims(simg)) == dims(axisdims(img0))
+            @test ComradeBase.placement(executor(axisdims(simg))) === sh
             @test Array(baseimage(simg)) == baseimage(img0)
             @test stored_partitions(baseimage(simg), 1) == split_partitions(2ndev, ndev)
         end

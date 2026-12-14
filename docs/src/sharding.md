@@ -57,6 +57,12 @@ What `todevice` places for each object:
 An image dim whose length is not a multiple of the number of devices along its mesh axes
 is padded by the IFRT runtime.
 
+A Reactant sharding in place of a layout, such as `Reactant.Sharding.NoSharding()` for one
+device, places every array with that sharding and lays out domains as a layout that splits
+nothing would: a `StructuredDomain` becomes one partition, with `PT` and `PF` of length 1, so
+maps on it are read on the host with [`tohost`](@ref) like those of a sharded domain. A
+sharding without a mesh needs neither the IFRT runtime nor several devices.
+
 ## Movies across devices
 
 A multi-frequency movie is an image stack `(X, Y, Ti, Fr)`. It is sharded along `Ti` and

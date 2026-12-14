@@ -21,19 +21,43 @@ ThreadsEx(s) = ThreadsEx{s}()
 
 """
     ReactantEx()
-    ReactantEx(layout::ShardLayout)
+    ReactantEx(placement)
 
 Uses Reactant.jl for execution when computing the intensitymap or visibilitymap. Specifying
 this is usually unnecessary, since ComradeBase switches to this backend automatically
 when it detects that it is inside a Reactant tracing context.
 
 A domain placed on devices with [`todevice`](@ref) has the second form, which records the
-layout it was placed with; `todevice(map, domain)` places maps on the domain with it.
+`ShardLayout` or Reactant sharding it was placed with; `todevice(map, domain)` places maps on
+the domain with it.
 """
-struct ReactantEx{L}
-    layout::L
+struct ReactantEx{P}
+    placement::P
 end
 ReactantEx() = ReactantEx(nothing)
+
+"""
+    placement(executor)
+
+Return the `ShardLayout` or Reactant sharding a domain with `executor` was placed with by
+[`todevice`](@ref); throws for a domain that was not placed.
+"""
+function placement end
+
+"""
+    arraysharding(dnames, placement)
+
+Return the Reactant sharding of an array whose dims are named `dnames`, placed by
+`placement`: split along the dims a `ShardLayout` names, or the sharding itself.
+"""
+function arraysharding end
+
+"""
+    replicated(placement)
+
+Return the Reactant sharding that holds an array whole on every device of `placement`.
+"""
+function replicated end
 
 """
     ShardLayout(mesh; axes...)
@@ -66,7 +90,7 @@ ShardLayout(mesh; axes...) = ShardLayout(mesh, NamedTuple(axes))
     meshaxes(layout::ShardLayout, key::Symbol)
 
 Return the tuple of mesh axes that `layout` splits the dim `key` over; empty when it does not
-split `key`.
+split `key`. A Reactant sharding in place of `layout` splits no key.
 """
 meshaxes(layout::ShardLayout, key::Symbol) = haskey(layout.axes, key) ? _meshtuple(layout.axes[key]) : ()
 _meshtuple(v::Symbol) = (v,)
@@ -76,7 +100,7 @@ _meshtuple(v::Tuple) = v
     npartitions(layout::ShardLayout, key::Symbol)
 
 Return the number of partitions `layout` splits the dim `key` into: the product of the sizes
-of its mesh axes, 1 when it does not split `key`.
+of its mesh axes, 1 when it does not split `key`. A Reactant sharding in place of `layout` gives 1.
 """
 function npartitions(layout::ShardLayout, key::Symbol)
     mesh = layout.mesh
@@ -121,11 +145,15 @@ returns the placed map to the host domain.
 The third form places the map `x`, defined on a grid with the dims of `g`, the way `g` is
 laid out.
 
-The fourth form passes `sharding` directly to `Reactant.to_rarray`. A dimension whose
-length is not a multiple of the number of devices along its mesh axes is padded.
+The fourth form places every array of `x` with `sharding`, such as
+`Reactant.Sharding.NoSharding()` for one device. A `RectiGrid`, `StructuredDomain` or
+`AbstractDualDomain` is laid out as with a layout that splits nothing: a `StructuredDomain`
+becomes one partition, `PT` and `PF` of length 1. Any other `x` is passed to
+`Reactant.to_rarray`; a dimension whose length is not a multiple of the number of devices
+along its mesh axes is padded.
 
-Requires Reactant to be loaded with its IFRT runtime (the Reactant preference
-`xla_runtime = "IFRT"`) and a mesh of at least two devices.
+A `ShardLayout`, or a sharding with a mesh, requires Reactant's IFRT runtime (the Reactant
+preference `xla_runtime = "IFRT"`) and a mesh of at least two devices.
 """
 function todevice end
 
@@ -145,14 +173,15 @@ map on a grid placed from `g`, as a map on `g`.
 function tohost end
 
 """
-    _placederived(d::AbstractDualDomain, hostvis, layout::ShardLayout)
+    _placederived(d::AbstractDualDomain, hostvis, placement)
 
-Returns the dual domain `d`, whose domains `todevice(d, layout)` has placed, with the data it
+Returns the dual domain `d`, whose domains `todevice(d, p)` has placed, with the data it
 derives from its visibility points placed too. `hostvis` is the placed visibility domain
-with its coordinates on the host, so the data can be built there and placed directly. The
-default returns `d`.
+with its coordinates on the host, so the data can be built there and placed directly;
+`placement` is the placement of its visibility domain, see [`placement`](@ref). The default
+returns `d`.
 """
-_placederived(d::AbstractDualDomain, hostvis, layout) = d
+_placederived(d::AbstractDualDomain, hostvis, placement) = d
 
 
 @static if VERSION ≥ v"1.11"

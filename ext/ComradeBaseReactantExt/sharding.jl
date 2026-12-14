@@ -1,25 +1,39 @@
 const Shardable = Union{IntensityMap, AbstractRectiGrid, StructuredDomain, AbstractDualDomain}
+const AnySharding = Reactant.Sharding.AbstractSharding
 
 function ComradeBase.todevice(x::Shardable, layout::ShardLayout; partition = (;))
     _check_layout(x, layout)
-    all(in((:Ti, :Fr)), keys(partition)) || throw(
-        ArgumentError("`partition` takes a scheme for `Ti` and for `Fr`, got $(keys(partition))")
-    )
+    _check_partition(partition)
     return _place(x, layout, partition)
 end
+
+function ComradeBase.todevice(x::Shardable, sh::AnySharding; partition = (;))
+    _check_sharding_supported(sh)
+    _check_partition(partition)
+    return _place(x, sh, partition)
+end
+
+_check_partition(partition) = all(in((:Ti, :Fr)), keys(partition)) || throw(
+    ArgumentError("`partition` takes a scheme for `Ti` and for `Fr`, got $(keys(partition))")
+)
 
 function ComradeBase.todevice(xs::Union{Tuple, NamedTuple}, layout::ShardLayout; partition = (;))
     return map(x -> todevice(x, layout; partition), xs)
 end
 
-function ComradeBase.todevice(x, sh::Reactant.Sharding.AbstractSharding)
+function ComradeBase.todevice(x, sh::AnySharding)
     _check_sharding_supported(sh)
     return Reactant.to_rarray(x; sharding = sh)
 end
-function ComradeBase.todevice(img::IntensityMap, sh::Reactant.Sharding.AbstractSharding)
-    _check_sharding_supported(sh)
-    return ComradeBase._rewrap(img, Reactant.to_rarray(baseimage(img); sharding = sh))
-end
+
+ComradeBase.placement(ex::ReactantEx{<:Union{ShardLayout, AnySharding}}) = ex.placement
+ComradeBase.placement(ex) = throw(ArgumentError("the domain is not placed; place it with `todevice(domain, layout)` first"))
+
+ComradeBase.replicated(layout::ShardLayout) = Reactant.Sharding.Replicated(layout.mesh)
+ComradeBase.replicated(sh::AnySharding) = sh
+
+ComradeBase.npartitions(::AnySharding, ::Symbol) = 1
+ComradeBase.meshaxes(::AnySharding, ::Symbol) = ()
 
 function _check_runtime()
     runtime = Reactant.XLA.REACTANT_XLA_RUNTIME
@@ -70,8 +84,8 @@ function _check_layout(x, layout::ShardLayout)
     return nothing
 end
 
-# The sharding of an array whose dims are named `dnames`; layout dims it lacks are ignored.
-function _sharding(dnames, layout::ShardLayout)
+# Layout dims that `dnames` lacks are ignored.
+function ComradeBase.arraysharding(dnames, layout::ShardLayout)
     ks = filter(in(dnames), keys(layout.axes))
     isempty(ks) && return Reactant.Sharding.Replicated(layout.mesh)
     allunique(mapreduce(k -> ComradeBase.meshaxes(layout, k), (a, b) -> (a..., b...), ks)) || throw(
@@ -80,52 +94,63 @@ function _sharding(dnames, layout::ShardLayout)
     positions = map(k -> findfirst(==(k), dnames), ks)
     return Reactant.Sharding.DimsSharding(layout.mesh, positions, map(k -> layout.axes[k], ks))
 end
+ComradeBase.arraysharding(dnames, sh::AnySharding) = sh
 
-function _place(img::IntensityMap, layout::ShardLayout, partition)
-    d, dlayout = _layoutpoints(axisdims(img), layout, partition)
-    vals = Reactant.to_rarray(_layoutvalues(img, d); sharding = _sharding(keys(d), dlayout))
-    return IntensityMap(vals, _placepoints(d, dlayout), DD.refdims(img), DD.name(img))
+function _place(img::IntensityMap, p, partition)
+    d, dp = _layoutpoints(axisdims(img), p, partition)
+    vals = Reactant.to_rarray(_layoutvalues(img, d); sharding = ComradeBase.arraysharding(keys(d), dp))
+    return IntensityMap(vals, _placepoints(d, dp), DD.refdims(img), DD.name(img))
 end
 
-function _place(d::Union{AbstractRectiGrid, StructuredDomain}, layout::ShardLayout, partition)
-    return _placepoints(_layoutpoints(d, layout, partition)...)
+function _place(d::Union{AbstractRectiGrid, StructuredDomain}, p, partition)
+    return _placepoints(_layoutpoints(d, p, partition)...)
 end
 
-_layoutpoints(g::AbstractRectiGrid, layout::ShardLayout, partition) = g, layout
-function _layoutpoints(d::StructuredDomain, layout::ShardLayout, partition)
+_layoutpoints(g::AbstractRectiGrid, p, partition) = g, p
+function _layoutpoints(d::StructuredDomain, p, partition)
     balanced = (Ti = ComradeBase.BalancedPartition(), Fr = ComradeBase.BalancedPartition())
-    return _partition(d, layout, merge(balanced, partition))
+    return _partition(d, p, merge(balanced, partition))
 end
 
-# The visibility domain to place and its layout: the points laid out in partitions, `PT` and
-# `PF` split like `Ti` and `Fr`, cut by the partition schemes `schemes`. A domain already
-# laid out with the same split keeps its points.
-function _partition(vis::StructuredDomain, layout::ShardLayout, schemes)
+# The placement of a partitioned visibility domain: `PT` and `PF` split like `Ti` and `Fr`.
+function visplacement(layout::ShardLayout)
     ax = layout.axes
     other = NamedTuple{filter(k -> !(k in (:Ti, :Fr)), keys(ax))}(ax)
-    vislayout = ShardLayout(layout.mesh, merge(other, haskey(ax, :Ti) ? (; PT = ax.Ti) : (;), haskey(ax, :Fr) ? (; PF = ax.Fr) : (;)))
+    return ShardLayout(layout.mesh, merge(other, haskey(ax, :Ti) ? (; PT = ax.Ti) : (;), haskey(ax, :Fr) ? (; PF = ax.Fr) : (;)))
+end
+visplacement(sh::AnySharding) = sh
+
+# The visibility domain to place and its placement: the points laid out in partitions, cut by
+# the partition schemes `schemes`. A domain already laid out with the same split keeps its
+# points.
+function _partition(vis::StructuredDomain, p, schemes)
+    visp = visplacement(p)
     if DD.hasdim(dims(vis), PT)
-        checkplaced(vis, layout, vislayout, schemes)
-        return _onhost(vis), vislayout
+        checkplaced(vis, p, visp, schemes)
+        return _onhost(vis), visp
     end
-    n = map(k -> ComradeBase.npartitions(layout, k), (Ti = :Ti, Fr = :Fr))
-    return ComradeBase.partitiondomain(_onhost(vis), n, schemes), vislayout
+    n = map(k -> ComradeBase.npartitions(p, k), (Ti = :Ti, Fr = :Fr))
+    return ComradeBase.partitiondomain(_onhost(vis), n, schemes), visp
 end
 
-# Throws unless the partitioned domain `vis` is placed on `layout`'s mesh, with `PT` and `PF`
-# split as in `vislayout`, and its partitions are those of `schemes`.
-function checkplaced(vis::StructuredDomain, layout::ShardLayout, vislayout::ShardLayout, schemes)
-    placed = placedlayout(ComradeBase.executor(vis))
-    samemesh = all(f -> getfield(placed.mesh, f) == getfield(layout.mesh, f), fieldnames(typeof(layout.mesh)))
-    samesplit = map(k -> ComradeBase.meshaxes(placed, k), (:PT, :PF)) == map(k -> ComradeBase.meshaxes(vislayout, k), (:PT, :PF))
-    samemesh && samesplit || throw(
-        ArgumentError("the domain is already placed on a different mesh or with a different `Ti`/`Fr` split, $(placed.axes); place the host domain instead")
+# Throws unless the partitioned domain `vis` is placed like `visp`, and its partitions are
+# those of `schemes`.
+function checkplaced(vis::StructuredDomain, p, visp, schemes)
+    placed = ComradeBase.placement(ComradeBase.executor(vis))
+    sameplacement(placed, visp) || throw(
+        ArgumentError("the domain is already placed on a different mesh or with a different `Ti`/`Fr` split, $(placed); place the host domain instead")
     )
     foreach((:Ti, :Fr), (:PT, :PF)) do k, P
-        ComradeBase.checkcuts(vis, k, P, schemes[k], ComradeBase.npartitions(layout, k))
+        ComradeBase.checkcuts(vis, k, P, schemes[k], ComradeBase.npartitions(p, k))
     end
     return nothing
 end
+
+function sameplacement(a::ShardLayout, b::ShardLayout)
+    samemesh = all(f -> getfield(a.mesh, f) == getfield(b.mesh, f), fieldnames(typeof(b.mesh)))
+    return samemesh && map(k -> ComradeBase.meshaxes(a, k), (:PT, :PF)) == map(k -> ComradeBase.meshaxes(b, k), (:PT, :PF))
+end
+sameplacement(a, b) = a == b
 
 # The values of `img` on the points `d`, rearranged when `d` rearranges the points.
 _layoutvalues(img::IntensityMap, ::AbstractRectiGrid) = baseimage(img)
@@ -137,34 +162,34 @@ function _layoutvalues(img::IntensityMap, d::StructuredDomain)
     return ComradeBase.partitionvalues(img, d, zero(eltype(img)))
 end
 
-# Maps on a domain span all of its dims, so `_sharding` checks the layout against them.
-function _placepoints(g::AbstractRectiGrid, layout::ShardLayout)
-    _sharding(keys(g), layout)
-    return ComradeBase.rebuild(g; executor = ReactantEx(layout))
+# Maps on a domain span all of its dims, so `arraysharding` checks the placement against them.
+function _placepoints(g::AbstractRectiGrid, p)
+    ComradeBase.arraysharding(keys(g), p)
+    return ComradeBase.rebuild(g; executor = ReactantEx(p))
 end
 
-function _placepoints(d::StructuredDomain, layout::ShardLayout)
-    _sharding(keys(d), layout)
+function _placepoints(d::StructuredDomain, p)
+    ComradeBase.arraysharding(keys(d), p)
     cs = map(ComradeBase.coords(d), ComradeBase.coordspans(d)) do c, span
-        Reactant.to_rarray(c; sharding = _sharding(span, layout))
+        Reactant.to_rarray(c; sharding = ComradeBase.arraysharding(span, p))
     end
-    return ComradeBase.rebuild(d; coords = cs, executor = ReactantEx(layout))
+    return ComradeBase.rebuild(d; coords = cs, executor = ReactantEx(p))
 end
 
 # The scheme that cuts the key `k` of a visibility domain paired with the image domain `img`:
-# by the image's planes when `layout` splits them over devices, otherwise balanced.
-function imagescheme(img, layout, k)
-    k in keys(img) && ComradeBase.npartitions(layout, k) > 1 || return ComradeBase.BalancedPartition()
+# by the image's planes when `p` splits them over devices, otherwise balanced.
+function imagescheme(img, p, k)
+    k in keys(img) && ComradeBase.npartitions(p, k) > 1 || return ComradeBase.BalancedPartition()
     return ComradeBase.PlanePartition(DD.dims(dims(img), k))
 end
 
-function _place(d::AbstractDualDomain, layout::ShardLayout, partition)
+function _place(d::AbstractDualDomain, p, partition)
     img = imgdomain(d)
-    schemes = merge((Ti = imagescheme(img, layout, :Ti), Fr = imagescheme(img, layout, :Fr)), partition)
-    vis, vislayout = _partition(visdomain(d), layout, schemes)
-    withimg = @set d.imgdomain = _place(img, layout, partition)
-    placed = @set withimg.visdomain = _placepoints(vis, vislayout)
-    return ComradeBase._placederived(placed, vis, layout)
+    schemes = merge((Ti = imagescheme(img, p, :Ti), Fr = imagescheme(img, p, :Fr)), partition)
+    vis, visp = _partition(visdomain(d), p, schemes)
+    withimg = @set d.imgdomain = _place(img, p, partition)
+    placed = @set withimg.visdomain = _placepoints(vis, visp)
+    return ComradeBase._placederived(placed, vis, visp)
 end
 
 # Partitioning reads and rearranges the coordinates on the host.
@@ -173,24 +198,17 @@ function _onhost(d::StructuredDomain)
     return ComradeBase.rebuild(d; coords = cs)
 end
 
-placedlayout(ex::ReactantEx{<:ShardLayout}) = ex.layout
-placedlayout(ex) = throw(ArgumentError("the domain is not sharded; place it with `todevice(domain, layout)` first"))
-
 function ComradeBase.todevice(x::DD.AbstractDimArray, d::StructuredDomain; pad = zero(eltype(x)))
-    _check_runtime()
-    layout = placedlayout(ComradeBase.executor(d))
-    vals = Reactant.to_rarray(ComradeBase.partitionvalues(x, d, pad); sharding = _sharding(keys(d), layout))
+    p = ComradeBase.placement(ComradeBase.executor(d))
+    vals = Reactant.to_rarray(ComradeBase.partitionvalues(x, d, pad); sharding = ComradeBase.arraysharding(keys(d), p))
     return IntensityMap(vals, d, DD.refdims(x), DD.name(x))
 end
 
-ComradeBase.placedindex(dims, ::Reactant.Sharding.AbstractSharding) = LinearIndices(map(length, dims))
-
 function ComradeBase.todevice(x::ComradeBase.RectiMap, g::AbstractRectiGrid)
-    _check_runtime()
-    layout = placedlayout(ComradeBase.executor(g))
+    p = ComradeBase.placement(ComradeBase.executor(g))
     dims(axisdims(x)) == dims(g) || throw(
         DimensionMismatch("the map's dims must equal the grid's dims; got $(dims(axisdims(x))) and $(dims(g))")
     )
-    vals = Reactant.to_rarray(baseimage(x); sharding = _sharding(keys(g), layout))
+    vals = Reactant.to_rarray(baseimage(x); sharding = ComradeBase.arraysharding(keys(g), p))
     return IntensityMap(vals, g, DD.refdims(x), DD.name(x))
 end
