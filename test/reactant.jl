@@ -54,6 +54,13 @@ end
     @test baseimage(@jit(visibilitymap(m2, guvr))) ≈ baseimage(visibilitymap(m1, guv))
     test_clean_hlo(repr(@code_hlo intensitymap(m2, go)))
     test_clean_hlo(repr(@code_hlo visibilitymap(m2, guvr)))
+    function halve(x)
+        @trace while sum(x) > 1
+            x = x ./ 2
+        end
+        return x
+    end
+    @test occursin("stablehlo.while", repr(@code_hlo halve(Reactant.to_rarray(rand(4, 4)))))
 
     for (extra, posang) in (((Fr([230.0e9, 345.0e9]),), 0.0), ((), 0.3), ((Fr([230.0e9, 345.0e9]),), 0.3))
         gf = gridproduct(spatialgrid(10.0, 10.0, 8, 6; posang), extra...)
@@ -204,6 +211,12 @@ function split_partitions(n, k)
     b = cld(n, k)
     return [((i - 1) * b + 1):(i * b) for i in 1:k]
 end
+# Kind and result shape of each collective in an XLA program; an asynchronous one counts once, at its `-start`.
+collectives(xla) = [
+    c[:kind] => c[:shape] for c in eachmatch(
+        r"= (?<shape>\([^)]*\)|[^ ]+) (?<kind>all-gather|all-reduce|all-to-all|collective-permute|reduce-scatter)(?:-start)?\(", xla
+    )
+]
 
 @testset "Sharding" begin
     @testset "ShardLayout construction" begin
@@ -248,6 +261,15 @@ end
     else
         mesh = Reactant.Sharding.Mesh(reshape(Reactant.devices(), ndev), (:d,))
         mesh2 = Reactant.Sharding.Mesh(reshape(Reactant.devices(), ndev, 1), (:a, :b))
+
+        @testset "Collective searches find each kind" begin
+            for (ms, ax) in ((mesh, :d), (Reactant.Sharding.Mesh(reshape(Reactant.devices(), 2, 2), (:t, :f)), :t))
+                x = Reactant.to_rarray(randn(2ndev, 2ndev); sharding = Reactant.Sharding.DimsSharding(ms, (1,), (ax,)))
+                for (kind, f) in (("all-reduce", a -> sum(abs2, a)), ("all-gather", a -> cumsum(a; dims = 1)), ("collective-permute", a -> reverse(a; dims = 1)), ("all-to-all", a -> a .+ transpose(a)))
+                    @test kind in first.(collectives(repr(@code_xla f(x))))
+                end
+            end
+        end
 
         @testset "Validation" begin
             @test_throws "dimension `Fr` does not split the IntensityMap; dimensions that do are (:X, :Y)" todevice(img0, ShardLayout(mesh; Fr = :d))
@@ -547,10 +569,7 @@ end
             svis = @jit(visibilitymap(m, sv))
             @test stored_partitions(baseimage(svis), 2) == split_partitions(ndev, ndev)
             @test baseimage(tohost(svis, vis)) ≈ baseimage(visibilitymap(m, vis))
-            hlo = repr(@code_xla shardy_passes = :to_mhlo_shardings visibilitymap(m, sv))
-            for op in ("all-reduce", "all-gather", "collective-permute", "all-to-all")
-                @test !occursin(op, hlo)
-            end
+            @test collectives(repr(@code_xla visibilitymap(m, sv))) == []
 
             @test_throws "the domain is not placed" todevice(data, vis)
             @test_throws "the domain is not placed" todevice(data, Reactant.to_rarray(vis))
@@ -605,9 +624,9 @@ end
             idxr = Reactant.to_rarray(idx; sharding = Reactant.Sharding.Replicated(mesh))
             gather(G, idx) = Reactant.Ops.gather_getindex(G, idx)
             @test Array(@jit(gather(Gs, idxr))) ≈ [G[idx[p, 1], idx[p, 2], idx[p, 3]] for p in 1:n]
-            hlo = repr(@code_xla shardy_passes = :to_mhlo_shardings gather(Gs, idxr))
-            @test !occursin("all-gather", hlo)
-            @test occursin("all-reduce", hlo)
+            kinds = first.(collectives(repr(@code_xla gather(Gs, idxr))))
+            @test "all-gather" ∉ kinds
+            @test "all-reduce" in kinds
 
             loss(G, idx) = sum(abs2, gather(G, idx))
             function grad!(dG, G, idx)
@@ -622,7 +641,7 @@ end
             end
             @test Array(dG) ≈ host
             @test stored_partitions(dG, 3) == split_partitions(nt, ndev)
-            @test !occursin("all-gather", repr(@code_xla shardy_passes = :to_mhlo_shardings grad!(dGs, Gs, idxr)))
+            @test "all-gather" ∉ first.(collectives(repr(@code_xla grad!(dGs, Gs, idxr))))
         end
 
         @testset "perpartition reads with partition-local indices" begin
@@ -636,8 +655,7 @@ end
             out = @jit rows(Ad, idxd)
             @test Array(out) ≈ [sum(A[idx[r, t, f], :, t, f]) for r in 1:5, t in 1:2, f in 1:2]
             @test stored_partitions(out, 2) == split_partitions(2, 2)
-            xla = repr(@code_xla rows(Ad, idxd))
-            @test !any(occursin(xla), ("all-gather", "all-reduce", "collective-permute", "all-to-all"))
+            @test collectives(repr(@code_xla rows(Ad, idxd))) == []
         end
 
         @testset "Raw sharding of an IntensityMap records the sharding in the grid" begin
