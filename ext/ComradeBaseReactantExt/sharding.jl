@@ -33,14 +33,15 @@ ComradeBase.replicated(layout::ShardLayout) = Reactant.Sharding.Replicated(layou
 ComradeBase.replicated(sh::AnySharding) = sh
 
 function ComradeBase.perpartition(f, arrays::AnyTracedRArray...)
+    # The partition dims lead in storage order; in the other order XLA copies the arrays.
     lead = map(arrays) do x
         n = ndims(x)
-        Reactant.Ops.transpose(Reactant.materialize_traced_array(x), [n - 1, n, (1:(n - 2))...])
+        Reactant.Ops.transpose(Reactant.materialize_traced_array(x), [n, n - 1, (1:(n - 2))...])
     end
     # `Ops.batch` takes the parent of a lazy wrapper such as the result of `dropdims`.
     dense(xs...) = Reactant.materialize_traced_array(f(xs...))
     out = only(Reactant.Ops.batch(dense, TracedRArray[lead...], collect(Int64, size(lead[1])[1:2])))
-    return Reactant.Ops.transpose(out, [(3:ndims(out))..., 1, 2])
+    return Reactant.Ops.transpose(out, [(3:ndims(out))..., 2, 1])
 end
 
 ComradeBase.npartitions(::AnySharding, ::Symbol) = 1
