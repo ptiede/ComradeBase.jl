@@ -152,9 +152,9 @@ function eachplane(f::F, ::Type{E}, im::RectiMap) where {F, E}
     y = collect(basedim(dims(g)[2]))
     I = planestack(baseimage(im))
     Base.require_one_based_indexing(I)
-    R = rotmat(g)
+    R = convert(SMatrix{2, 2, eltype(I)}, rotmat(g))
     out = similar(I, size(I, 3), ncomponents(E))
-    @trace for k in 1:size(I, 3)
+    @trace track_numbers = false for k in 1:size(I, 3)
         r = components(f(planemoments(I, k, x, y, R)...))
         for m in eachindex(r)
             rsetindex!(out, r[m], k, m)
@@ -172,18 +172,18 @@ function planemoments(I, k, x, y, R)
     s20 = zero(eltype(I))
     s11 = zero(eltype(I))
     s02 = zero(eltype(I))
-    @trace for j in 1:size(I, 2)
+    @trace track_numbers = false for j in 1:size(I, 2)
         a0 = zero(eltype(I))
         a1 = zero(eltype(I))
         a2 = zero(eltype(I))
-        @trace for i in 1:size(I, 1)
+        @trace track_numbers = false for i in 1:size(I, 1)
             v = rgetindex(I, i, j, k)
-            xi = rgetindex(x, i)
+            xi = convert(eltype(I), rgetindex(x, i))
             a0 += v
             a1 += v * xi
             a2 += v * xi^2
         end
-        yj = rgetindex(y, j)
+        yj = convert(eltype(I), rgetindex(y, j))
         s00 += a0
         s10 += a1
         s01 += a0 * yj

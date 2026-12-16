@@ -112,6 +112,17 @@ end
         test_clean_hlo(repr(@code_hlo second_moment(imr)))
     end
 
+    @testset "centroid of a Float32 image on a Float64 grid" begin
+        im32 = IntensityMap(rand(Float32, 8, 6), spatialgrid(10.0, 10.0, 8, 6; posang = 0.3))
+        c = @jit(centroid(Reactant.to_rarray(im32)))
+        @test map(Float32, c) ≈ centroid(im32)
+    end
+
+    @testset "traced program of `centroid` does not grow with the image" begin
+        nlines(n) = count('\n', repr(@code_hlo optimize = false centroid(Reactant.to_rarray(IntensityMap(rand(n, n), spatialgrid(10.0, 10.0, n, n))))))
+        @test nlines(8) == nlines(16)
+    end
+
     @testset "StructuredDomain" begin
         npt = 6
         ti = [0.0, 1.0, 2.0]
