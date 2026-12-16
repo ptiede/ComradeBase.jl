@@ -150,12 +150,17 @@ function eachplane(f::F, ::Type{E}, im::RectiMap) where {F, E}
     # A traced loop cannot carry a range: Reactant traces its integer fields.
     x = collect(basedim(dims(g)[1]))
     y = collect(basedim(dims(g)[2]))
+    # In units of `l`: the squares of coordinates in radians can underflow in Float32.
+    l = max(maximum(abs, x), maximum(abs, y))
+    l = iszero(l) ? one(l) : l
+    x, y = x / l, y / l
     I = planestack(baseimage(im))
     Base.require_one_based_indexing(I)
     R = convert(SMatrix{2, 2, eltype(I)}, rotmat(g))
     out = similar(I, size(I, 3), ncomponents(E))
     @trace track_numbers = false for k in 1:size(I, 3)
-        r = components(f(planemoments(I, k, x, y, R)...))
+        c, M = planemoments(I, k, x, y, R)
+        r = components(f(convert(eltype(I), l) * c, convert(eltype(I), l^2) * M))
         for m in eachindex(r)
             rsetindex!(out, r[m], k, m)
         end

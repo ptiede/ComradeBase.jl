@@ -223,6 +223,15 @@ end
         @test eltype(m) == SMatrix{2, 2, Float64, 4}
     end
 
+    @testset "moments of a faint Float32 image in radians" begin
+        g = spatialgrid(1.0e-10, 1.0e-10, 32, 32)
+        faint = [1.0e-24 * (i + 2j) for i in 1:32, j in 1:32]
+        i32, i64 = IntensityMap(Float32.(faint), g), IntensityMap(faint, g)
+        @test centroid(i32) ≈ centroid(i64) rtol = 1.0e-5
+        @test second_moment(i32) ≈ second_moment(i64) rtol = 1.0e-5
+        @test iszero(centroid(IntensityMap(ones(1, 1), spatialgrid(1.0, 1.0, 1, 1))))
+    end
+
     @testset "moments are in the rotated frame" begin
         point = IntensityMap(zeros(64, 64), RectiGrid((x, y); posang = π / 2))
         point[3, 40] = 1.0
