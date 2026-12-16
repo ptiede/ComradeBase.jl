@@ -44,3 +44,10 @@ end
 function ComradeBase._storage(::ReactantEx, ::Type{T}, sz) where {T}
     return similar(TracedRArray{unwrapped_eltype(T)}, sz)
 end
+
+# Resolves the ambiguity with Reactant's method for wrapped arrays.
+function Base.getindex(
+        x::PartitionedArray{Reactant.TracedRNumber{T}, N}, i::Vararg{Union{Int, Reactant.TracedRNumber{Int}}, N}
+    ) where {T, N}
+    return ComradeBase.hostorder(x)[i...]
+end

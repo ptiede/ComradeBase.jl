@@ -32,6 +32,10 @@ ComradeBase.placement(ex) = throw(ArgumentError("the domain is not placed; place
 ComradeBase.replicated(layout::ShardLayout) = Reactant.Sharding.Replicated(layout.mesh)
 ComradeBase.replicated(sh::AnySharding) = sh
 
+const ConcreteArray = Reactant.AbstractConcreteArray
+ComradeBase.readable(a::ConcreteArray) = Array(a)
+ComradeBase.readable(a::FieldDimArray{<:Any, <:Any, <:ConcreteArray}) = ComradeBase.hostarray(a)
+
 function ComradeBase.perpartition(f, arrays::AnyTracedRArray...)
     # The partition dims lead in storage order; in the other order XLA copies the arrays.
     lead = map(arrays) do x

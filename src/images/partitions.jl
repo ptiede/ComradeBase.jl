@@ -263,12 +263,71 @@ function tohost(x::StructuredMap, d::StructuredDomain)
     DD.hasdim(pdims, PT) || throw(
         ArgumentError("the map is not laid out in partitions; `tohost(x, d)` takes a map placed with `todevice` and a `ShardLayout`")
     )
-    names = keys(d)
-    channels = joincuts(hostarray(baseimage(x)), cutposition(names, :Fr), partitionranges(pdims, PF))
-    vals = joincuts(channels, cutposition(names, :Ti), partitionranges(pdims, PT))
+    vals = joinpartitions(hostarray(baseimage(x)), pdims)
     size(vals) == size(d) || throw(DimensionMismatch("the map was placed from a domain of size $(size(vals)), not $(size(d))"))
     return IntensityMap(vals, d, refdims(x), DD.name(x))
 end
+
+# The values `a` over the dims `pdims` of a placed domain joined in host order.
+function joinpartitions(a, pdims::Tuple)
+    names = map(DD.name, pdims)
+    channels = joincuts(a, cutposition(names, :Fr), partitionranges(pdims, PF))
+    return joincuts(channels, cutposition(names, :Ti), partitionranges(pdims, PT))
+end
+
+"""
+    PartitionedArray(values, pdims)
+
+The array `values` over the dims `pdims` of a [`StructuredDomain`](@ref) placed by
+[`todevice`](@ref), read over the dims of the host domain it was placed from: in host order and
+without padding. `parent(x)` is `values`, and [`hostorder`](@ref)`(x)` an ordinary array of the
+elements.
+"""
+struct PartitionedArray{T, N, A <: AbstractArray{T}, I <: AbstractArray{Int, N}} <: AbstractArray{T, N}
+    parent::A
+    index::I
+end
+
+function PartitionedArray(values::AbstractArray, pdims::Tuple)
+    size(values) == map(length, pdims) || throw(
+        DimensionMismatch("the values have size $(size(values)), but the placed dims have size $(map(length, pdims))")
+    )
+    return PartitionedArray(values, joinpartitions(LinearIndices(values), pdims))
+end
+
+Base.parent(x::PartitionedArray) = x.parent
+Base.size(x::PartitionedArray) = size(x.index)
+Base.getindex(x::PartitionedArray, I...) = readhost(x, to_indices(x, I)...)
+readhost(x::PartitionedArray, i::Int...) = x.parent[x.index[i...]]
+readhost(x::PartitionedArray, I...) = hostorder(x)[I...]
+Base.Broadcast.broadcastable(x::PartitionedArray) = hostorder(x)
+Base.Array(x::PartitionedArray) = Array(hostorder(x))
+
+"""
+    hostview(values, dims)
+
+`values` over the dims `dims` of a domain, read in host order: a [`PartitionedArray`](@ref) when
+the domain is laid out in partitions, else `values`.
+"""
+hostview(values, dims::Tuple) = DD.hasdim(dims, PT) ? PartitionedArray(values, dims) : values
+
+"""
+    hostorder(x)
+
+The elements of a [`PartitionedArray`](@ref) as an ordinary array in host order; any other `x`
+is returned as it is.
+"""
+hostorder(x) = x
+hostorder(x::PartitionedArray) = reorder(readable(x.parent), x.index)
+
+reorder(a, index) = a[index]
+function reorder(a::FieldDimArray{T}, index) where {T}
+    dense = reshape(parent(a), length(a), :)[vec(index), :]
+    return FieldDimArray{T}(reshape(dense, size(index)..., size(parent(a))[(ndims(a) + 1):end]...))
+end
+
+# `a`, or a host copy of it if `a` cannot be indexed where it is.
+readable(a) = a
 
 # A host copy of `v`; a `FieldDimArray` keeps its layout.
 hostarray(v) = Array(v)

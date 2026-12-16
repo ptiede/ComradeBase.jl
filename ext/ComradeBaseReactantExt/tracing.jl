@@ -20,6 +20,23 @@ end
 
 _dimstype(::Type{<:AbstractSingleDomain{D}}) where {D} = D
 
+# The element type of a `PartitionedArray` follows its traced values; the host indices into them
+# are constants.
+Reactant.traced_getfield(@nospecialize(x::PartitionedArray), field) = getfield(x, field)
+Base.@nospecializeinfer function Reactant.traced_type_inner(
+        @nospecialize(P::Type{<:PartitionedArray}),
+        seen,
+        mode::Reactant.TraceMode,
+        @nospecialize(track_numbers::Type),
+        @nospecialize(ndevices),
+        @nospecialize(runtime)
+    )
+    P isa DataType || return P
+    T, N, A, I = P.parameters
+    A2 = Reactant.traced_type_inner(A, seen, mode, track_numbers, ndevices, runtime)
+    return PartitionedArray{eltype(A2), N, A2, I}
+end
+
 # Inside a traced function every domain runs with Reactant; a placed domain keeps its layout.
 tracedexecutor(ex) = ReactantEx()
 tracedexecutor(ex::ReactantEx) = ex

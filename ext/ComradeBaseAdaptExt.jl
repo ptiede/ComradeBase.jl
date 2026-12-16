@@ -34,6 +34,8 @@ function Adapt.adapt_structure(to, A::ComradeBase.LazyGrid)
     )
 end
 
+Adapt.adapt_structure(to, x::ComradeBase.PartitionedArray) = ComradeBase.PartitionedArray(Adapt.adapt(to, parent(x)), x.index)
+
 function Adapt.parent_type(::Type{<:IntensityMap{T, N, D, G, A}}) where {T, N, D, G, A}
     return A
 end

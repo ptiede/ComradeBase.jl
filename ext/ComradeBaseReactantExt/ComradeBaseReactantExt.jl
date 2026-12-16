@@ -5,7 +5,7 @@ using Reactant
 using StaticArrays
 
 import ComradeBase: AbstractSingleDomain, basedim, dims
-using ComradeBase: AbstractDualDomain, AbstractRectiGrid, DD, PT, ReactantEx, ShardLayout, StructuredDomain
+using ComradeBase: AbstractDualDomain, AbstractRectiGrid, DD, PartitionedArray, PT, ReactantEx, ShardLayout, StructuredDomain
 using Accessors: @set
 import Reactant: AnyTracedRArray, TracedRArray, unwrapped_eltype
 

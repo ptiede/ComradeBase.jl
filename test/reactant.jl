@@ -512,6 +512,39 @@ collectives(xla) = [
             end
         end
 
+        @testset "Partitioned values read in host order" begin
+            t = sort(repeat(collect(1.0:7.0); inner = 3))
+            n = length(t)
+            d = StructuredDomain((Rec(n), Fr(range(200.0e9, 300.0e9; length = 7))); U = randn(n, 7), V = randn(n, 7), Ti = t)
+            c = rand(ComplexF64, n, 7, 2, 2)
+            x, m = c[:, :, 1, 1], FieldDimArray{SMatrix{2, 2}}(c)
+            @test ComradeBase.hostview(x, dims(d)) === x
+            @test ComradeBase.hostorder(x) === x
+            for layout in (ShardLayout(mesh; Ti = :d), ShardLayout(mesh; Fr = :d), Reactant.Sharding.NoSharding())
+                sd = todevice(d, layout)
+                view(v) = ComradeBase.hostview(v, dims(sd))
+                for v in (x, m)
+                    sv = baseimage(todevice(IntensityMap(v, d), sd))
+                    h = view(ComradeBase.hostarray(sv))
+                    @test size(h) == size(v) && eltype(h) == eltype(v)
+                    @test h == v
+                    @test h[2, 3] == v[2, 3]
+                    @test h[CartesianIndex(2, 3)] == v[2, 3]
+                    @test h[3:5, :] == v[3:5, :]
+                    @test h[[CartesianIndex(2, 3), CartesianIndex(n, 7)]] == [v[2, 3], v[n, 7]]
+                    r = @jit (v -> view(2 .* v))(sv)
+                    @test size(parent(r)) == size(sv)
+                    @test ComradeBase.hostorder(r) == 2 .* v
+                    @test r .- v == v
+                    @test ComradeBase.PartitionedArray(ComradeBase.hostarray(parent(r)), r.index) == 2 .* v
+                end
+                sx = baseimage(todevice(IntensityMap(x, d), sd))
+                @test Array(@jit((v -> abs2.(view(v)))(sx))) ≈ abs2.(x)
+                @test Array(@jit((v -> view(v)[2:4, 3])(sx))) == x[2:4, 3]
+                @test_throws DimensionMismatch view(x)
+            end
+        end
+
         @testset "Collections and dual domains" begin
             dvf2 = StructuredDomain((Rec(npt + 3), frs); U = randn(npt + 3, nf), V = randn(npt + 3, nf))
             layout = ShardLayout(mesh; Fr = :d)

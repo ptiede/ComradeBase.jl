@@ -49,6 +49,7 @@ include("images/images.jl")
             :DomainParams, :paramtype,
             :rgetindex, :rsetindex!, :pointbroadcasted,
             :PT, :PF, :npartitions, :AbstractPartitionScheme, :BalancedPartition, :PlanePartition, :cutranges, :padvalues, :requiresvalues, :meshaxes,
+            :PartitionedArray, :hostview, :hostorder,
         )
     )
 end
